@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { hashPin } from './services/auth.js';
@@ -356,6 +355,7 @@ export async function initDatabase(dbPath) {
     db = createPostgresAdapter(pool);
     await initPostgresSchema(db);
   } else {
+    const { DatabaseSync } = await import('node:sqlite');
     const resolvedPath = dbPath || process.env.DB_PATH || DEFAULT_DB_PATH;
     if (resolvedPath !== ':memory:') {
       fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });

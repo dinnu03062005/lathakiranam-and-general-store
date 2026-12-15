@@ -14,7 +14,7 @@
     "install:all": "npm install && npm --prefix client install"
   },
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=20.0.0"
   },
   "dependencies": {
     "cors": "^2.8.5",
