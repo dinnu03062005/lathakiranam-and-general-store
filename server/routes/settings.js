@@ -1,0 +1,122 @@
+import { Router } from 'express';
+import { MESSAGE_TEMPLATES } from '../db.js';
+import { getProviderReadiness, getShopSettings } from '../services/messaging.js';
+import { normalizePhone } from '../utils/format.js';
+
+const ALLOWED_PROVIDERS = new Set(['simulated', 'twilio', 'meta_cloud']);
+const ALLOWED_LANGUAGES = new Set(['bilingual', 'english', 'telugu']);
+
+function sanitizeSettings(row) {
+  if (!row) return null;
+  const { pin_hash: _pinHash, session_secret: _sessionSecret, ...safe } = row;
+  return {
+    ...safe,
+    alert_on_subsequent_credit: Boolean(safe.alert_on_subsequent_credit),
+  };
+}
+
+export function createSettingsRouter(db) {
+  const router = Router();
+
+  router.get('/', (_req, res) => {
+    const settings = getShopSettings(db);
+    res.json({
+      settings: sanitizeSettings(settings),
+      providers: getProviderReadiness(),
+      templates: MESSAGE_TEMPLATES,
+    });
+  });
+
+  router.put('/', (req, res) => {
+    const current = getShopSettings(db);
+    const body = req.body || {};
+
+    const shopName =
+      body.shop_name !== undefined
+        ? String(body.shop_name).trim().slice(0, 100)
+        : current.shop_name;
+    if (!shopName) {
+      return res.status(400).json({ error: 'Shop name cannot be empty.' });
+    }
+
+    const ownerName =
+      body.owner_name !== undefined
+        ? String(body.owner_name).trim().slice(0, 100)
+        : current.owner_name;
+
+    let ownerPhone = current.owner_phone;
+    if (body.owner_phone !== undefined) {
+      const trimmed = String(body.owner_phone).trim();
+      if (!trimmed) {
+        ownerPhone = '';
+      } else {
+        const normalized = normalizePhone(trimmed);
+        if (!normalized) {
+          return res.status(400).json({ error: 'Invalid shop owner phone number.' });
+        }
+        ownerPhone = normalized;
+      }
+    }
+
+    const messagingProvider =
+      body.messaging_provider !== undefined
+        ? String(body.messaging_provider)
+        : current.messaging_provider;
+    if (!ALLOWED_PROVIDERS.has(messagingProvider)) {
+      return res.status(400).json({ error: 'Invalid messaging provider.' });
+    }
+
+    const messageLanguage =
+      body.message_language !== undefined
+        ? String(body.message_language)
+        : current.message_language || 'bilingual';
+    if (!ALLOWED_LANGUAGES.has(messageLanguage)) {
+      return res.status(400).json({ error: 'Invalid message language.' });
+    }
+
+    const alertOnSubsequent =
+      body.alert_on_subsequent_credit !== undefined
+        ? body.alert_on_subsequent_credit
+          ? 1
+          : 0
+        : current.alert_on_subsequent_credit;
+
+    const messageTemplate =
+      body.message_template !== undefined
+        ? String(body.message_template).trim().slice(0, 1200)
+        : current.message_template;
+    if (!messageTemplate) {
+      return res.status(400).json({ error: 'Message template cannot be empty.' });
+    }
+
+    db.prepare(`
+      UPDATE shop_settings
+      SET shop_name = ?,
+          owner_name = ?,
+          owner_phone = ?,
+          messaging_provider = ?,
+          message_language = ?,
+          alert_on_subsequent_credit = ?,
+          message_template = ?,
+          updated_at = datetime('now')
+      WHERE id = 1
+    `).run(
+      shopName,
+      ownerName,
+      ownerPhone,
+      messagingProvider,
+      messageLanguage,
+      alertOnSubsequent,
+      messageTemplate
+    );
+
+    const updated = getShopSettings(db);
+    res.json({
+      settings: sanitizeSettings(updated),
+      providers: getProviderReadiness(),
+      templates: MESSAGE_TEMPLATES,
+    });
+  });
+
+  return router;
+}
