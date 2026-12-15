@@ -83,6 +83,7 @@ export function initDatabase(dbPath) {
       message_text TEXT NOT NULL,
       provider_message_id TEXT,
       error_message TEXT,
+      alert_batch_id TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -100,6 +101,7 @@ export function initDatabase(dbPath) {
       message_language TEXT NOT NULL DEFAULT 'bilingual',
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
       daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
+      daily_alert_limit INTEGER NOT NULL DEFAULT 5,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
       session_secret TEXT NOT NULL DEFAULT '',
@@ -120,6 +122,11 @@ export function initDatabase(dbPath) {
     db.exec(`ALTER TABLE transactions ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]';`);
   }
 
+  const msgColumns = db.prepare('PRAGMA table_info(message_logs)').all();
+  if (!msgColumns.some((col) => col.name === 'alert_batch_id')) {
+    db.exec(`ALTER TABLE message_logs ADD COLUMN alert_batch_id TEXT NOT NULL DEFAULT '';`);
+  }
+
   const settingsColumns = db.prepare('PRAGMA table_info(shop_settings)').all();
   if (!settingsColumns.some((col) => col.name === 'message_language')) {
     db.exec(
@@ -134,6 +141,11 @@ export function initDatabase(dbPath) {
   if (!settingsColumns.some((col) => col.name === 'daily_auto_reminder')) {
     db.exec(
       `ALTER TABLE shop_settings ADD COLUMN daily_auto_reminder INTEGER NOT NULL DEFAULT 1;`
+    );
+  }
+  if (!settingsColumns.some((col) => col.name === 'daily_alert_limit')) {
+    db.exec(
+      `ALTER TABLE shop_settings ADD COLUMN daily_alert_limit INTEGER NOT NULL DEFAULT 5;`
     );
   }
   if (!settingsColumns.some((col) => col.name === 'pin_hash')) {

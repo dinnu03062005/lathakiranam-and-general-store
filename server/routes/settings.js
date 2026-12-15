@@ -99,6 +99,16 @@ export function createSettingsRouter(db) {
           : 0
         : current.daily_auto_reminder ?? 1;
 
+    const rawDailyLimit =
+      body.daily_alert_limit !== undefined
+        ? Number(body.daily_alert_limit)
+        : current.daily_alert_limit ?? 5;
+    if (!Number.isInteger(rawDailyLimit) || rawDailyLimit < 1 || rawDailyLimit > 10) {
+      return res
+        .status(400)
+        .json({ error: 'Daily alert limit must be a whole number between 1 and 10.' });
+    }
+
     const messageTemplate =
       body.message_template !== undefined
         ? String(body.message_template).trim().slice(0, 1200)
@@ -117,6 +127,7 @@ export function createSettingsRouter(db) {
           message_language = ?,
           alert_on_subsequent_credit = ?,
           daily_auto_reminder = ?,
+          daily_alert_limit = ?,
           message_template = ?,
           updated_at = datetime('now')
       WHERE id = 1
@@ -129,6 +140,7 @@ export function createSettingsRouter(db) {
       messageLanguage,
       alertOnSubsequent,
       dailyAutoReminder,
+      rawDailyLimit,
       messageTemplate
     );
 

@@ -1,7 +1,12 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 import { createApp } from './app.js';
 import { initDatabase, seedDemoDataIfEmpty } from './db.js';
 import { getShopSettings, runDailyLimitAlerts } from './services/messaging.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 const port = Number(process.env.PORT) || 4000;
 const db = initDatabase();
@@ -29,5 +34,6 @@ async function checkDailyAlerts() {
 app.listen(port, () => {
   console.log(`Village Credit Ledger server running at http://localhost:${port}`);
   setTimeout(checkDailyAlerts, 5000).unref();
-  setInterval(checkDailyAlerts, 60 * 60 * 1000).unref();
+  // Check periodically (every 3 hours, up to daily_alert_limit = 5 times/day)
+  setInterval(checkDailyAlerts, 3 * 60 * 60 * 1000).unref();
 });

@@ -343,7 +343,7 @@ describe('Village Credit Ledger API', () => {
     assert.equal(detail.body.transactions[1].entry_date, '2026-12-14');
   });
 
-  it('auto-sends SMS when customer has no WhatsApp and limits auto-alerts to once per day', async () => {
+  it('auto-sends SMS when customer has no WhatsApp and caps auto-alerts at 5 times per day', async () => {
     const { body: created } = await api('/api/customers', {
       method: 'POST',
       body: JSON.stringify({
@@ -358,26 +358,29 @@ describe('Village Credit Ledger API', () => {
     assert.equal(created.customer.has_whatsapp, false);
     assert.equal(created.customer.has_sms, true);
 
-    // First credit reaching limit today -> auto-sends SMS only (no WhatsApp)
-    const tx1 = await api(`/api/customers/${id}/transactions`, {
-      method: 'POST',
-      body: JSON.stringify({ type: 'credit', amount: 550 }),
-    });
-    assert.equal(tx1.status, 201);
-    assert.ok(tx1.body.autoMessage);
-    assert.deepEqual(tx1.body.autoMessage.channels_sent, ['sms_simulated']);
-    assert.equal(tx1.body.autoMessage.whatsapp_link, null);
-    assert.equal(tx1.body.customer.alerted_today, true);
+    // Alerts 1..5 on the same day should succeed
+    for (let i = 1; i <= 5; i++) {
+      const tx = await api(`/api/customers/${id}/transactions`, {
+        method: 'POST',
+        body: JSON.stringify({ type: 'credit', amount: i === 1 ? 550 : 20 }),
+      });
+      assert.equal(tx.status, 201);
+      assert.ok(tx.body.autoMessage, `Expected autoMessage #${i}`);
+      assert.deepEqual(tx.body.autoMessage.channels_sent, ['sms_simulated']);
+      assert.equal(tx.body.autoMessage.whatsapp_link, null);
+      assert.equal(tx.body.customer.daily_alerts_today, i);
+    }
 
-    // Second credit same day while still over limit -> does NOT repeat today
-    const tx2 = await api(`/api/customers/${id}/transactions`, {
+    // 6th credit same day exceeds daily limit of 5 -> no auto-alert
+    const tx6 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
-      body: JSON.stringify({ type: 'credit', amount: 100 }),
+      body: JSON.stringify({ type: 'credit', amount: 20 }),
     });
-    assert.equal(tx2.status, 201);
-    assert.equal(tx2.body.autoMessage, null);
+    assert.equal(tx6.status, 201);
+    assert.equal(tx6.body.autoMessage, null);
+    assert.equal(tx6.body.customer.daily_alerts_today, 5);
 
-    // Daily sweep also skips customer already alerted today
+    // Daily sweep also skips customer who already reached 5 alerts today
     const dailyRun = await api('/api/messages/run-daily', { method: 'POST' });
     assert.equal(dailyRun.status, 200);
     assert.equal(dailyRun.body.sent_count, 0);

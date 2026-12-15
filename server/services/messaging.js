@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   buildSmsLink,
   buildWhatsAppLink,
@@ -263,13 +264,13 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
   };
 }
 
-function insertMessageLog(db, { customer, triggerType, result, messageText }) {
+function insertMessageLog(db, { customer, triggerType, result, messageText, batchId }) {
   const info = db
     .prepare(
       `INSERT INTO message_logs (
         customer_id, customer_name, phone, trigger_type, channel,
-        status, message_text, provider_message_id, error_message
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        status, message_text, provider_message_id, error_message, alert_batch_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       customer.id,
@@ -280,7 +281,8 @@ function insertMessageLog(db, { customer, triggerType, result, messageText }) {
       result.status,
       messageText,
       result.providerMessageId,
-      result.errorMessage
+      result.errorMessage,
+      batchId || ''
     );
 
   const row = db
@@ -295,23 +297,42 @@ function insertMessageLog(db, { customer, triggerType, result, messageText }) {
 }
 
 /**
- * Checks whether an automatic limit alert was already logged today for this customer.
- * Enforces the once-per-day rule for limit-reached alerts.
+ * Counts how many automatic limit-alert batches were sent today for a customer.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} customerId
+ */
+export function getDailyLimitAlertCountToday(db, customerId) {
+  const row = db
+    .prepare(
+      `SELECT COUNT(DISTINCT CASE WHEN alert_batch_id <> '' THEN alert_batch_id ELSE CAST(id AS TEXT) END) AS cnt
+       FROM message_logs
+       WHERE customer_id = ?
+         AND trigger_type IN ('limit_reached', 'limit_exceeded')
+         AND date(created_at, 'localtime') = date('now', 'localtime')`
+    )
+    .get(customerId);
+  return Number(row?.cnt || 0);
+}
+
+/**
+ * Returns true if the customer can still receive an automatic limit alert today
+ * under the shop's daily_alert_limit (default: 5 times per day).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} customerId
+ */
+export function canSendDailyLimitAlertToday(db, customerId) {
+  const settings = getShopSettings(db);
+  const maxPerDay = Math.max(1, Number(settings?.daily_alert_limit) || 5);
+  return getDailyLimitAlertCountToday(db, customerId) < maxPerDay;
+}
+
+/**
+ * Checks whether at least one automatic limit alert was already logged today.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {number} customerId
  */
 export function hasDailyLimitAlertSentToday(db, customerId) {
-  const row = db
-    .prepare(
-      `SELECT 1 AS sent
-       FROM message_logs
-       WHERE customer_id = ?
-         AND trigger_type IN ('limit_reached', 'limit_exceeded')
-         AND date(created_at, 'localtime') = date('now', 'localtime')
-       LIMIT 1`
-    )
-    .get(customerId);
-  return Boolean(row);
+  return getDailyLimitAlertCountToday(db, customerId) > 0;
 }
 
 /**
@@ -345,6 +366,7 @@ export async function sendAndLogMessage(
   const smsProvider = settings.sms_provider || 'simulated';
 
   const logs = [];
+  const batchId = crypto.randomUUID();
   let waFailed = false;
 
   if (waEnabled) {
@@ -360,7 +382,9 @@ export async function sendAndLogMessage(
       };
     }
     if (waResult.status === 'failed') waFailed = true;
-    logs.push(insertMessageLog(db, { customer, triggerType, result: waResult, messageText }));
+    logs.push(
+      insertMessageLog(db, { customer, triggerType, result: waResult, messageText, batchId })
+    );
   }
 
   // Send SMS if customer has SMS enabled, OR has no WhatsApp, OR WhatsApp failed
@@ -376,7 +400,9 @@ export async function sendAndLogMessage(
         errorMessage: err instanceof Error ? err.message : 'Network error sending SMS',
       };
     }
-    logs.push(insertMessageLog(db, { customer, triggerType, result: smsResult, messageText }));
+    logs.push(
+      insertMessageLog(db, { customer, triggerType, result: smsResult, messageText, batchId })
+    );
   }
 
   const primary = logs[0];
@@ -408,7 +434,7 @@ export async function runDailyLimitAlerts(db, fetchImpl) {
 
   const results = [];
   for (const customer of candidates) {
-    if (hasDailyLimitAlertSentToday(db, customer.id)) {
+    if (!canSendDailyLimitAlertToday(db, customer.id)) {
       continue;
     }
     const triggerType =

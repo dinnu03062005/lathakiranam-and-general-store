@@ -99,8 +99,10 @@ export function CustomerList({
                     {!customer.auto_alert_enabled && (
                       <span className="badge badge-muted">Auto-alert off</span>
                     )}
-                    {customer.alerted_today && (
-                      <span className="badge badge-ok">Alerted Today</span>
+                    {customer.daily_alerts_today > 0 && (
+                      <span className="badge badge-ok tabular">
+                        Alerts Today: {customer.daily_alerts_today}/{customer.daily_alert_limit || 5}
+                      </span>
                     )}
                     {!customer.has_whatsapp && (
                       <span className="badge badge-muted">SMS Only</span>

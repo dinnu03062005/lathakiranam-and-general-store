@@ -4,8 +4,9 @@ import {
   renderMessageTemplate,
 } from '../utils/format.js';
 import {
+  canSendDailyLimitAlertToday,
+  getDailyLimitAlertCountToday,
   getShopSettings,
-  hasDailyLimitAlertSentToday,
   sendAndLogMessage,
 } from './messaging.js';
 
@@ -60,13 +61,17 @@ function enrichCustomer(customer, settings, db) {
 
   const hasWhatsApp = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
   const hasSms = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
+  const dailyAlertsToday = db ? getDailyLimitAlertCountToday(db, customer.id) : 0;
+  const dailyAlertLimit = Math.max(1, Number(settings?.daily_alert_limit) || 5);
 
   return {
     ...customer,
     auto_alert_enabled: Boolean(customer.auto_alert_enabled),
     has_whatsapp: hasWhatsApp,
     has_sms: hasSms,
-    alerted_today: db ? hasDailyLimitAlertSentToday(db, customer.id) : false,
+    daily_alerts_today: dailyAlertsToday,
+    daily_alert_limit: dailyAlertLimit,
+    alerted_today: dailyAlertsToday > 0,
     utilization_pct: utilizationPct,
     limit_status: limitStatus,
     remaining_credit: Math.max(0, Math.round((limit - balance) * 100) / 100),
@@ -358,7 +363,7 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
 
   if (txInput.type === 'credit' && Boolean(updatedCustomer.auto_alert_enabled)) {
     const reachedOrExceeded = newBalance >= limit && newBalance > 0;
-    if (reachedOrExceeded && !hasDailyLimitAlertSentToday(db, customerId)) {
+    if (reachedOrExceeded && canSendDailyLimitAlertToday(db, customerId)) {
       const triggerType = newBalance > limit ? 'limit_exceeded' : 'limit_reached';
       autoMessage = await sendAndLogMessage(db, {
         customer: updatedCustomer,

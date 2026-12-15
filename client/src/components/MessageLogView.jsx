@@ -30,7 +30,13 @@ export function MessageLogView({
   onRefresh,
   onRunDailyAlerts,
   runningDaily,
+  settings,
 }) {
+  const isSimulatedMode =
+    (!settings?.messaging_provider || settings.messaging_provider === 'simulated') &&
+    (!settings?.sms_provider || settings.sms_provider === 'simulated');
+  const maxDaily = settings?.daily_alert_limit || 5;
+
   return (
     <section className="panel">
       <div className="toolbar">
@@ -46,7 +52,9 @@ export function MessageLogView({
             disabled={runningDaily}
           >
             <BellRing size={14} />
-            {runningDaily ? 'Sending...' : 'Send Daily Limit Alerts Now (Once/Day)'}
+            {runningDaily
+              ? 'Sending...'
+              : `Send Daily Limit Alerts Now (Up to ${maxDaily}/Day)`}
           </button>
           <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
             <RefreshCw size={14} /> Refresh
@@ -54,12 +62,26 @@ export function MessageLogView({
         </div>
       </div>
 
+      {isSimulatedMode && (
+        <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+          <div className="alert-banner warning" style={{ margin: 0 }}>
+            <div>
+              <strong>Simulated Mode Active:</strong> Auto-messages are logged below (they do not
+              deliver to real phones until you add an API key such as{' '}
+              <code>FAST2SMS_API_KEY</code>, Twilio, or Meta WhatsApp in <code>.env</code> and
+              select it in <strong>Settings</strong>). Meanwhile, use{' '}
+              <strong>Open WhatsApp</strong> / <strong>Open SMS</strong> below to send in 1 click.
+            </div>
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <div className="empty-state">Loading message log...</div>
       ) : messages.length === 0 ? (
         <div className="empty-state">
           No messages logged yet. When a customer reaches their credit limit, an automatic
-          WhatsApp + SMS alert (once per day) appears here.
+          WhatsApp + SMS alert (up to {maxDaily} times/day) appears here.
         </div>
       ) : (
         <div>

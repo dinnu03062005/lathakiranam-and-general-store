@@ -21,6 +21,9 @@ export function SettingsView({ settingsData, onSave }) {
   const [dailyAutoReminder, setDailyAutoReminder] = useState(
     settings?.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
   );
+  const [dailyAlertLimit, setDailyAlertLimit] = useState(
+    settings?.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
+  );
   const [template, setTemplate] = useState(settings?.message_template || '');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -43,6 +46,9 @@ export function SettingsView({ settingsData, onSave }) {
     setAlertSubsequent(Boolean(settings.alert_on_subsequent_credit));
     setDailyAutoReminder(
       settings.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
+    );
+    setDailyAlertLimit(
+      settings.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
     );
     setTemplate(settings.message_template || '');
   }, [settings]);
@@ -83,6 +89,7 @@ export function SettingsView({ settingsData, onSave }) {
         message_language: messageLanguage,
         alert_on_subsequent_credit: alertSubsequent,
         daily_auto_reminder: dailyAutoReminder,
+        daily_alert_limit: Number(dailyAlertLimit),
         message_template: template.trim(),
       });
       setSavedNotice(true);
@@ -227,25 +234,45 @@ export function SettingsView({ settingsData, onSave }) {
             onChange={(e) => setDailyAutoReminder(e.target.checked)}
           />
           <span>
-            <strong>Send automatic limit alerts once per day</strong> to customers who reach or
-            remain over their credit limit (WhatsApp + SMS, or SMS automatically if no WhatsApp)
+            <strong>Send automatic limit alerts daily</strong> to customers who reach or remain
+            over their credit limit (WhatsApp + SMS, or SMS automatically if no WhatsApp)
           </span>
         </label>
 
-        <div className="field">
-          <label className="field-label" htmlFor="set-lang">
-            Auto-Message Language
-          </label>
-          <select
-            id="set-lang"
-            className="select"
-            value={messageLanguage}
-            onChange={(e) => handleLanguageChange(e.target.value)}
-          >
-            <option value="bilingual">Telugu + English (తెలుగు &amp; English - Recommended)</option>
-            <option value="telugu">Telugu Only (తెలుగు మాత్రమే)</option>
-            <option value="english">English Only</option>
-          </select>
+        <div className="form-grid-2">
+          <div className="field">
+            <label className="field-label" htmlFor="set-daily-limit">
+              Max Auto-Alerts Per Customer Per Day
+            </label>
+            <select
+              id="set-daily-limit"
+              className="select"
+              value={dailyAlertLimit}
+              onChange={(e) => setDailyAlertLimit(e.target.value)}
+            >
+              {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n} time{n === 1 ? '' : 's'} per day
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="set-lang">
+              Auto-Message Language
+            </label>
+            <select
+              id="set-lang"
+              className="select"
+              value={messageLanguage}
+              onChange={(e) => handleLanguageChange(e.target.value)}
+            >
+              <option value="bilingual">Telugu + English (తెలుగు &amp; English - Recommended)</option>
+              <option value="telugu">Telugu Only (తెలుగు మాత్రమే)</option>
+              <option value="english">English Only</option>
+            </select>
+          </div>
         </div>
 
         <div className="field">

@@ -227,8 +227,8 @@ export default function App() {
       showToast(
         'Daily Limit Alerts Checked',
         res.sent_count > 0
-          ? `Sent today's 1 daily alert to ${res.sent_count} over-limit customer(s).`
-          : 'All over-limit customers already received their daily alert today.'
+          ? `Sent daily alert to ${res.sent_count} over-limit customer(s).`
+          : 'All over-limit customers already reached their daily alert limit today.'
       );
     } catch (err) {
       setErrorBanner(err.message || 'Could not run daily limit alerts.');
@@ -405,6 +405,7 @@ export default function App() {
             onRefresh={loadMessages}
             onRunDailyAlerts={handleRunDailyAlerts}
             runningDaily={runningDaily}
+            settings={settingsData?.settings}
           />
         )}
 
