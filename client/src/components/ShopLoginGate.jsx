@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { BookOpen, Lock, ShieldCheck } from 'lucide-react';
+import { BookOpen, Download, Lock, ShieldCheck } from 'lucide-react';
 import { api } from '../api.js';
 
-export function ShopLoginGate({ authStatus, onAuthenticated }) {
+export function ShopLoginGate({ authStatus, onAuthenticated, canInstall, onInstallApp }) {
   const isSetup = !authStatus.pinConfigured;
   const [shopName, setShopName] = useState(authStatus.shopName || '');
   const [pin, setPin] = useState('');
@@ -128,6 +128,12 @@ export function ShopLoginGate({ authStatus, onAuthenticated }) {
                 ? 'Save PIN & Open Shop Ledger'
                 : 'Unlock Shop Ledger'}
           </button>
+
+          {canInstall && (
+            <button type="button" className="btn btn-outline" onClick={onInstallApp}>
+              <Download size={15} /> Install Mobile App on This Phone
+            </button>
+          )}
         </form>
 
         <p className="field-hint" style={{ margin: 0, textAlign: 'center' }}>

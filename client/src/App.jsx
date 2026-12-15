@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
   CalendarDays,
+  Download,
   ExternalLink,
   Lock,
   MessageSquare,
@@ -58,6 +59,7 @@ export default function App() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
   const [runningDaily, setRunningDaily] = useState(false);
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   const [toast, setToast] = useState(null);
   const [errorBanner, setErrorBanner] = useState('');
@@ -125,6 +127,29 @@ export default function App() {
   useEffect(() => {
     loadAuthStatus();
   }, [loadAuthStatus]);
+
+  useEffect(() => {
+    function handleBeforeInstall(e) {
+      e.preventDefault();
+      setInstallPrompt(e);
+    }
+    function handleAppInstalled() {
+      setInstallPrompt(null);
+    }
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  async function handleInstallApp() {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    setInstallPrompt(null);
+  }
 
   useEffect(() => {
     if (!authStatus?.authenticated) return;
@@ -272,6 +297,8 @@ export default function App() {
     return (
       <ShopLoginGate
         authStatus={authStatus}
+        canInstall={Boolean(installPrompt)}
+        onInstallApp={handleInstallApp}
         onAuthenticated={(next) => {
           setAuthStatus({
             pinConfigured: true,
@@ -341,6 +368,22 @@ export default function App() {
                 Settings
               </button>
             </nav>
+
+            {installPrompt && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                style={{
+                  background: 'rgba(255,255,255,0.16)',
+                  color: '#fff',
+                  borderColor: 'rgba(255,255,255,0.35)',
+                }}
+                onClick={handleInstallApp}
+                title="Install on phone home screen"
+              >
+                <Download size={14} /> Install App
+              </button>
+            )}
 
             <button
               type="button"
