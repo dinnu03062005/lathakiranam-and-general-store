@@ -9,18 +9,31 @@ const { Pool } = pg;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, '..', 'data', 'ledger.db');
 
+const DEFAULT_OWNER_PHONE = '+919000394494';
+
 const OLD_ENGLISH_TEMPLATE =
   'Namaste {name}, your credit balance at {shop_name} has reached {balance} (limit: {limit}). Please pay your dues at your convenience. Thank you!';
 
 export const MESSAGE_TEMPLATES = {
   bilingual:
-    'నమస్తే {name} గారు, {shop_name} వద్ద మీ ఖాతా బకాయి {balance} కు చేరింది (పరిమితి: {limit}). దయచేసి వీలైనప్పుడు చెల్లించగలరు. ధన్యవాదాలు!\n\nNamaste {name}, your credit balance at {shop_name} has reached {balance} (limit: {limit}). Please pay your dues at your convenience. Thank you!',
-  english: OLD_ENGLISH_TEMPLATE,
+    'నమస్తే {name} గారు, {shop_name} వద్ద మీ ఖాతా బకాయి {balance} కు చేరింది (పరిమితి: {limit}). దయచేసి వీలైనప్పుడు చెల్లించగలరు. సంప్రదించండి: {phone}. ధన్యవాదాలు!\n\nNamaste {name}, your credit balance at {shop_name} has reached {balance} (limit: {limit}). Please pay your dues at your convenience. From: {phone}. Thank you!',
+  english:
+    'Namaste {name}, your credit balance at {shop_name} has reached {balance} (limit: {limit}). Please pay your dues at your convenience. From: {phone}. Thank you!',
   telugu:
-    'నమస్తే {name} గారు, {shop_name} వద్ద మీ ఖాతా బకాయి {balance} కు చేరింది (పరిమితి: {limit}). దయచేసి వీలైనప్పుడు చెల్లించగలరు. ధన్యవాదాలు!',
+    'నమస్తే {name} గారు, {shop_name} వద్ద మీ ఖాతా బకాయి {balance} కు చేరింది (పరిమితి: {limit}). దయచేసి వీలైనప్పుడు చెల్లించగలరు. సంప్రదించండి: {phone}. ధన్యవాదాలు!',
+};
+
+export const PURCHASE_TEMPLATES = {
+  bilingual:
+    'నమస్తే {name} గారు, {shop_name} ({phone}) వద్ద మీరు కొన్న వస్తువులు: {items} (బిల్లు: {amount}). మీ మొత్తం ఖాతా బకాయి: {balance} (పరిమితి: {limit}). ధన్యవాదాలు!\n\nNamaste {name}, items bought at {shop_name} ({phone}): {items} (Bill: {amount}). Total balance due: {balance} (Limit: {limit}). Thank you!',
+  english:
+    'Namaste {name}, items bought at {shop_name} ({phone}): {items} (Bill: {amount}). Total balance due: {balance} (Limit: {limit}). Thank you!',
+  telugu:
+    'నమస్తే {name} గారు, {shop_name} ({phone}) వద్ద మీరు కొన్న వస్తువులు: {items} (బిల్లు: {amount}). మీ మొత్తం ఖాతా బకాయి: {balance} (పరిమితి: {limit}). ధన్యవాదాలు!',
 };
 
 const DEFAULT_TEMPLATE = MESSAGE_TEMPLATES.bilingual;
+const DEFAULT_PURCHASE_TEMPLATE = PURCHASE_TEMPLATES.bilingual;
 
 function getSafeTimezone() {
   const tz = process.env.SHOP_TIMEZONE || 'Asia/Kolkata';
@@ -201,7 +214,8 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
       customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
       customer_name TEXT NOT NULL,
       phone TEXT NOT NULL,
-      trigger_type TEXT NOT NULL CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'manual_reminder', 'test')),
+      from_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}',
+      trigger_type TEXT NOT NULL CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'purchase_receipt', 'manual_reminder', 'test')),
       channel TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('simulated', 'sent', 'failed')),
       message_text TEXT NOT NULL,
@@ -218,7 +232,7 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       shop_name TEXT NOT NULL DEFAULT 'Gram Kirana & General Store',
       owner_name TEXT NOT NULL DEFAULT 'Shopkeeper',
-      owner_phone TEXT NOT NULL DEFAULT '',
+      owner_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}',
       currency TEXT NOT NULL DEFAULT 'INR',
       messaging_provider TEXT NOT NULL DEFAULT 'simulated',
       sms_provider TEXT NOT NULL DEFAULT 'simulated',
@@ -226,7 +240,9 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
       daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
       daily_alert_limit INTEGER NOT NULL DEFAULT 5,
+      auto_send_on_purchase INTEGER NOT NULL DEFAULT 1,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
+      purchase_template TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
       session_secret TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -246,9 +262,57 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
     await db.exec(`ALTER TABLE transactions ADD COLUMN items_json TEXT NOT NULL DEFAULT '[]';`);
   }
 
-  const msgColumns = await db.all('PRAGMA table_info(message_logs)');
-  if (!msgColumns.some((col) => col.name === 'alert_batch_id')) {
-    await db.exec(`ALTER TABLE message_logs ADD COLUMN alert_batch_id TEXT NOT NULL DEFAULT '';`);
+  const msgTable = await db.get(
+    `SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'message_logs'`
+  );
+  const msgSql = msgTable?.sql || '';
+  if (!msgSql.includes('purchase_receipt')) {
+    const msgColumns = await db.all('PRAGMA table_info(message_logs)');
+    const hasBatch = msgColumns.some((col) => col.name === 'alert_batch_id');
+    const hasFrom = msgColumns.some((col) => col.name === 'from_phone');
+    await db.exec(`
+      PRAGMA foreign_keys = OFF;
+      CREATE TABLE message_logs_migrated (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+        customer_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        from_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}',
+        trigger_type TEXT NOT NULL CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'purchase_receipt', 'manual_reminder', 'test')),
+        channel TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('simulated', 'sent', 'failed')),
+        message_text TEXT NOT NULL,
+        provider_message_id TEXT,
+        error_message TEXT,
+        alert_batch_id TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      INSERT INTO message_logs_migrated (
+        id, customer_id, customer_name, phone, from_phone, trigger_type, channel,
+        status, message_text, provider_message_id, error_message, alert_batch_id, created_at
+      )
+      SELECT
+        id, customer_id, customer_name, phone,
+        ${hasFrom ? 'from_phone' : `'${DEFAULT_OWNER_PHONE}'`},
+        trigger_type, channel, status, message_text, provider_message_id, error_message,
+        ${hasBatch ? 'alert_batch_id' : "''"},
+        created_at
+      FROM message_logs;
+      DROP TABLE message_logs;
+      ALTER TABLE message_logs_migrated RENAME TO message_logs;
+      CREATE INDEX IF NOT EXISTS idx_message_logs_created ON message_logs (created_at DESC, id DESC);
+      PRAGMA foreign_keys = ON;
+    `);
+  } else {
+    const msgColumns = await db.all('PRAGMA table_info(message_logs)');
+    if (!msgColumns.some((col) => col.name === 'alert_batch_id')) {
+      await db.exec(`ALTER TABLE message_logs ADD COLUMN alert_batch_id TEXT NOT NULL DEFAULT '';`);
+    }
+    if (!msgColumns.some((col) => col.name === 'from_phone')) {
+      await db.exec(
+        `ALTER TABLE message_logs ADD COLUMN from_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}';`
+      );
+    }
   }
 
   const settingsColumns = await db.all('PRAGMA table_info(shop_settings)');
@@ -257,6 +321,8 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
     ['sms_provider', "TEXT NOT NULL DEFAULT 'simulated'"],
     ['daily_auto_reminder', 'INTEGER NOT NULL DEFAULT 1'],
     ['daily_alert_limit', 'INTEGER NOT NULL DEFAULT 5'],
+    ['auto_send_on_purchase', 'INTEGER NOT NULL DEFAULT 1'],
+    ['purchase_template', `TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}'`],
     ['pin_hash', "TEXT NOT NULL DEFAULT ''"],
     ['session_secret', "TEXT NOT NULL DEFAULT ''"],
   ];
@@ -306,7 +372,8 @@ async function initPostgresSchema(db) {
       customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
       customer_name TEXT NOT NULL,
       phone TEXT NOT NULL,
-      trigger_type TEXT NOT NULL CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'manual_reminder', 'test')),
+      from_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}',
+      trigger_type TEXT NOT NULL CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'purchase_receipt', 'manual_reminder', 'test')),
       channel TEXT NOT NULL,
       status TEXT NOT NULL CHECK (status IN ('simulated', 'sent', 'failed')),
       message_text TEXT NOT NULL,
@@ -323,7 +390,7 @@ async function initPostgresSchema(db) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       shop_name TEXT NOT NULL DEFAULT 'Gram Kirana & General Store',
       owner_name TEXT NOT NULL DEFAULT 'Shopkeeper',
-      owner_phone TEXT NOT NULL DEFAULT '',
+      owner_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}',
       currency TEXT NOT NULL DEFAULT 'INR',
       messaging_provider TEXT NOT NULL DEFAULT 'simulated',
       sms_provider TEXT NOT NULL DEFAULT 'simulated',
@@ -331,11 +398,20 @@ async function initPostgresSchema(db) {
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
       daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
       daily_alert_limit INTEGER NOT NULL DEFAULT 5,
+      auto_send_on_purchase INTEGER NOT NULL DEFAULT 1,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
+      purchase_template TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
       session_secret TEXT NOT NULL DEFAULT '',
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    ALTER TABLE message_logs ADD COLUMN IF NOT EXISTS from_phone TEXT NOT NULL DEFAULT '${DEFAULT_OWNER_PHONE}';
+    ALTER TABLE message_logs DROP CONSTRAINT IF EXISTS message_logs_trigger_type_check;
+    ALTER TABLE message_logs ADD CONSTRAINT message_logs_trigger_type_check
+      CHECK (trigger_type IN ('limit_reached', 'limit_exceeded', 'purchase_receipt', 'manual_reminder', 'test'));
+    ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS auto_send_on_purchase INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE shop_settings ADD COLUMN IF NOT EXISTS purchase_template TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}';
   `);
 }
 
@@ -366,18 +442,25 @@ export async function initDatabase(dbPath) {
   }
 
   await db.run(
-    `INSERT INTO shop_settings (id, messaging_provider, sms_provider)
-     VALUES (1, ?, ?)
+    `INSERT INTO shop_settings (id, owner_phone, messaging_provider, sms_provider)
+     VALUES (1, ?, ?, ?)
      ON CONFLICT (id) DO NOTHING`,
     [
+      process.env.SHOP_OWNER_PHONE || DEFAULT_OWNER_PHONE,
       process.env.MESSAGING_PROVIDER || 'simulated',
       process.env.SMS_PROVIDER || 'simulated',
     ]
   );
 
   const currentSettings = await db.get(
-    'SELECT pin_hash, session_secret FROM shop_settings WHERE id = 1'
+    'SELECT owner_phone, pin_hash, session_secret FROM shop_settings WHERE id = 1'
   );
+
+  if (!currentSettings.owner_phone) {
+    await db.run('UPDATE shop_settings SET owner_phone = ? WHERE id = 1', [
+      process.env.SHOP_OWNER_PHONE || DEFAULT_OWNER_PHONE,
+    ]);
+  }
 
   if (!currentSettings.session_secret) {
     await db.run('UPDATE shop_settings SET session_secret = ? WHERE id = 1', [

@@ -86,7 +86,9 @@ export function renderMessageTemplate(template, vars) {
     '{balance}': formatINR(vars.balance || 0),
     '{limit}': formatINR(vars.limit || 0),
     '{excess}': formatINR(excess),
-    '{phone}': vars.ownerPhone || '',
+    '{phone}': vars.ownerPhone || '+919000394494',
+    '{items}': vars.itemsText || 'Items',
+    '{amount}': formatINR(vars.amount || 0),
   };
 
   let output = String(template || '');

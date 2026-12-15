@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {
   buildSmsLink,
   buildWhatsAppLink,
+  formatINR,
   renderMessageTemplate,
 } from '../utils/format.js';
 
@@ -263,16 +264,20 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
   };
 }
 
-async function insertMessageLog(db, { customer, triggerType, result, messageText, batchId }) {
+async function insertMessageLog(
+  db,
+  { customer, fromPhone, triggerType, result, messageText, batchId }
+) {
   const inserted = await db.run(
     `INSERT INTO message_logs (
-      customer_id, customer_name, phone, trigger_type, channel,
+      customer_id, customer_name, phone, from_phone, trigger_type, channel,
       status, message_text, provider_message_id, error_message, alert_batch_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [
       customer.id,
       customer.name,
       customer.phone,
+      fromPhone || '+919000394494',
       triggerType,
       result.channel,
       result.status,
@@ -334,19 +339,43 @@ export async function hasDailyLimitAlertSentToday(db, customerId) {
  */
 export async function sendAndLogMessage(
   db,
-  { customer, triggerType, customMessage, fetchImpl }
+  { customer, triggerType, customMessage, itemsText, amount, fetchImpl }
 ) {
   const settings = await getShopSettings(db);
-  const messageText =
-    customMessage && customMessage.trim()
-      ? customMessage.trim()
-      : renderMessageTemplate(settings.message_template, {
-          name: customer.name,
-          shopName: settings.shop_name,
-          balance: customer.current_balance,
-          limit: customer.credit_limit,
-          ownerPhone: settings.owner_phone,
-        });
+  const fromPhone = settings.owner_phone || '+919000394494';
+
+  let messageText;
+  if (customMessage && customMessage.trim()) {
+    messageText = customMessage.trim();
+  } else if (triggerType === 'purchase_receipt') {
+    messageText = renderMessageTemplate(settings.purchase_template, {
+      name: customer.name,
+      shopName: settings.shop_name,
+      balance: customer.current_balance,
+      limit: customer.credit_limit,
+      ownerPhone: fromPhone,
+      itemsText: itemsText || 'Items',
+      amount: amount || 0,
+    });
+  } else {
+    const baseText = renderMessageTemplate(settings.message_template, {
+      name: customer.name,
+      shopName: settings.shop_name,
+      balance: customer.current_balance,
+      limit: customer.credit_limit,
+      ownerPhone: fromPhone,
+      itemsText: itemsText || '',
+      amount: amount || 0,
+    });
+    if (
+      itemsText &&
+      (triggerType === 'limit_reached' || triggerType === 'limit_exceeded')
+    ) {
+      messageText = `కొన్న వస్తువులు / Items bought: ${itemsText} (${formatINR(amount || 0)})\n\n${baseText}`;
+    } else {
+      messageText = baseText;
+    }
+  }
 
   const waEnabled = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
   const smsEnabled = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
@@ -372,7 +401,14 @@ export async function sendAndLogMessage(
     }
     if (waResult.status === 'failed') waFailed = true;
     logs.push(
-      await insertMessageLog(db, { customer, triggerType, result: waResult, messageText, batchId })
+      await insertMessageLog(db, {
+        customer,
+        fromPhone,
+        triggerType,
+        result: waResult,
+        messageText,
+        batchId,
+      })
     );
   }
 
@@ -390,7 +426,14 @@ export async function sendAndLogMessage(
       };
     }
     logs.push(
-      await insertMessageLog(db, { customer, triggerType, result: smsResult, messageText, batchId })
+      await insertMessageLog(db, {
+        customer,
+        fromPhone,
+        triggerType,
+        result: smsResult,
+        messageText,
+        batchId,
+      })
     );
   }
 

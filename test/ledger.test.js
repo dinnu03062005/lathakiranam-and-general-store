@@ -128,7 +128,7 @@ describe('Village Credit Ledger API', () => {
     });
     const id = created.customer.id;
 
-    // Step 1: Credit below limit -> no auto message
+    // Step 1: Credit below limit -> sends item purchase receipt with shop number +919000394494
     const tx1 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
       body: JSON.stringify({
@@ -139,9 +139,13 @@ describe('Village Credit Ledger API', () => {
     });
     assert.equal(tx1.status, 201);
     assert.equal(tx1.body.customer.current_balance, 600);
-    assert.equal(tx1.body.autoMessage, null);
+    assert.ok(tx1.body.autoMessage);
+    assert.equal(tx1.body.autoMessage.trigger_type, 'purchase_receipt');
+    assert.equal(tx1.body.autoMessage.from_phone, '+919000394494');
+    assert.match(tx1.body.autoMessage.message_text, /Rice & oil/);
+    assert.match(tx1.body.autoMessage.message_text, /\+919000394494/);
 
-    // Step 2: Credit pushes balance to 1100 (over 1000 limit) -> auto message fires!
+    // Step 2: Credit pushes balance to 1100 (over 1000 limit) -> limit exceeded alert fires with items!
     const tx2 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
       body: JSON.stringify({
@@ -156,6 +160,8 @@ describe('Village Credit Ledger API', () => {
     assert.ok(tx2.body.autoMessage, 'Expected autoMessage when exceeding credit limit');
     assert.equal(tx2.body.autoMessage.trigger_type, 'limit_exceeded');
     assert.equal(tx2.body.autoMessage.status, 'simulated');
+    assert.equal(tx2.body.autoMessage.from_phone, '+919000394494');
+    assert.match(tx2.body.autoMessage.message_text, /Sugar & tea/);
     assert.match(tx2.body.autoMessage.message_text, /Anita Devi/);
     assert.match(tx2.body.autoMessage.message_text, /నమస్తే/);
     assert.match(tx2.body.autoMessage.message_text, /Namaste/);
@@ -180,10 +186,10 @@ describe('Village Credit Ledger API', () => {
     assert.equal(tx3.body.customer.limit_status, 'ok');
     assert.equal(tx3.body.autoMessage, null);
 
-    // Step 4: Verify message log recorded both WhatsApp & SMS alerts
+    // Step 4: Verify message log recorded both purchase & limit alerts across WA + SMS
     const logs = await api('/api/messages');
     assert.equal(logs.status, 200);
-    assert.equal(logs.body.messages.length, 2);
+    assert.equal(logs.body.messages.length, 4);
     assert.equal(logs.body.messages[0].customer_name, 'Anita Devi');
   });
 
@@ -371,13 +377,18 @@ describe('Village Credit Ledger API', () => {
       assert.equal(tx.body.customer.daily_alerts_today, i);
     }
 
-    // 6th credit same day exceeds daily limit of 5 -> no auto-alert
+    // 6th credit same day exceeds daily limit alert cap of 5, so sends purchase_receipt instead
     const tx6 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
-      body: JSON.stringify({ type: 'credit', amount: 20 }),
+      body: JSON.stringify({
+        type: 'credit',
+        items: [{ name: 'Milk', qty: '1 L', price: 60 }],
+      }),
     });
     assert.equal(tx6.status, 201);
-    assert.equal(tx6.body.autoMessage, null);
+    assert.ok(tx6.body.autoMessage);
+    assert.equal(tx6.body.autoMessage.trigger_type, 'purchase_receipt');
+    assert.match(tx6.body.autoMessage.message_text, /Milk \(1 L\) ₹60/);
     assert.equal(tx6.body.customer.daily_alerts_today, 5);
 
     // Daily sweep also skips customer who already reached 5 alerts today

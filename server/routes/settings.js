@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { MESSAGE_TEMPLATES } from '../db.js';
+import { MESSAGE_TEMPLATES, PURCHASE_TEMPLATES } from '../db.js';
 import { getProviderReadiness, getShopSettings } from '../services/messaging.js';
 import { normalizePhone } from '../utils/format.js';
 
@@ -16,6 +16,8 @@ function sanitizeSettings(row) {
     alert_on_subsequent_credit: Boolean(safe.alert_on_subsequent_credit),
     daily_auto_reminder:
       safe.daily_auto_reminder !== undefined ? Boolean(safe.daily_auto_reminder) : true,
+    auto_send_on_purchase:
+      safe.auto_send_on_purchase !== undefined ? Boolean(safe.auto_send_on_purchase) : true,
   };
 }
 
@@ -29,6 +31,7 @@ export function createSettingsRouter(db) {
         settings: sanitizeSettings(settings),
         providers: getProviderReadiness(),
         templates: MESSAGE_TEMPLATES,
+        purchase_templates: PURCHASE_TEMPLATES,
       });
     } catch (err) {
       next(err);
@@ -105,6 +108,13 @@ export function createSettingsRouter(db) {
             : 0
           : current.daily_auto_reminder ?? 1;
 
+      const autoSendOnPurchase =
+        body.auto_send_on_purchase !== undefined
+          ? body.auto_send_on_purchase
+            ? 1
+            : 0
+          : current.auto_send_on_purchase ?? 1;
+
       const rawDailyLimit =
         body.daily_alert_limit !== undefined
           ? Number(body.daily_alert_limit)
@@ -123,6 +133,14 @@ export function createSettingsRouter(db) {
         return res.status(400).json({ error: 'Message template cannot be empty.' });
       }
 
+      const purchaseTemplate =
+        body.purchase_template !== undefined
+          ? String(body.purchase_template).trim().slice(0, 1200)
+          : current.purchase_template;
+      if (!purchaseTemplate) {
+        return res.status(400).json({ error: 'Purchase message template cannot be empty.' });
+      }
+
       await db.run(
         `UPDATE shop_settings
          SET shop_name = ?,
@@ -134,7 +152,9 @@ export function createSettingsRouter(db) {
              alert_on_subsequent_credit = ?,
              daily_auto_reminder = ?,
              daily_alert_limit = ?,
+             auto_send_on_purchase = ?,
              message_template = ?,
+             purchase_template = ?,
              updated_at = ${db.nowExpr()}
          WHERE id = 1`,
         [
@@ -147,7 +167,9 @@ export function createSettingsRouter(db) {
           alertOnSubsequent,
           dailyAutoReminder,
           rawDailyLimit,
+          autoSendOnPurchase,
           messageTemplate,
+          purchaseTemplate,
         ]
       );
 
@@ -156,6 +178,7 @@ export function createSettingsRouter(db) {
         settings: sanitizeSettings(updated),
         providers: getProviderReadiness(),
         templates: MESSAGE_TEMPLATES,
+        purchase_templates: PURCHASE_TEMPLATES,
       });
     } catch (err) {
       next(err);

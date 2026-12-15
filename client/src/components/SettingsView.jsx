@@ -6,10 +6,11 @@ export function SettingsView({ settingsData, onSave }) {
   const settings = settingsData?.settings;
   const providers = settingsData?.providers || {};
   const templatePresets = settingsData?.templates || {};
+  const purchasePresets = settingsData?.purchase_templates || {};
 
   const [shopName, setShopName] = useState(settings?.shop_name || '');
   const [ownerName, setOwnerName] = useState(settings?.owner_name || '');
-  const [ownerPhone, setOwnerPhone] = useState(settings?.owner_phone || '');
+  const [ownerPhone, setOwnerPhone] = useState(settings?.owner_phone || '+919000394494');
   const [provider, setProvider] = useState(settings?.messaging_provider || 'simulated');
   const [smsProvider, setSmsProvider] = useState(settings?.sms_provider || 'simulated');
   const [messageLanguage, setMessageLanguage] = useState(
@@ -21,10 +22,14 @@ export function SettingsView({ settingsData, onSave }) {
   const [dailyAutoReminder, setDailyAutoReminder] = useState(
     settings?.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
   );
+  const [autoSendOnPurchase, setAutoSendOnPurchase] = useState(
+    settings?.auto_send_on_purchase !== undefined ? Boolean(settings.auto_send_on_purchase) : true
+  );
   const [dailyAlertLimit, setDailyAlertLimit] = useState(
     settings?.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
   );
   const [template, setTemplate] = useState(settings?.message_template || '');
+  const [purchaseTemplate, setPurchaseTemplate] = useState(settings?.purchase_template || '');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
@@ -39,7 +44,7 @@ export function SettingsView({ settingsData, onSave }) {
     if (!settings) return;
     setShopName(settings.shop_name || '');
     setOwnerName(settings.owner_name || '');
-    setOwnerPhone(settings.owner_phone || '');
+    setOwnerPhone(settings.owner_phone || '+919000394494');
     setProvider(settings.messaging_provider || 'simulated');
     setSmsProvider(settings.sms_provider || 'simulated');
     setMessageLanguage(settings.message_language || 'bilingual');
@@ -47,16 +52,23 @@ export function SettingsView({ settingsData, onSave }) {
     setDailyAutoReminder(
       settings.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
     );
+    setAutoSendOnPurchase(
+      settings.auto_send_on_purchase !== undefined ? Boolean(settings.auto_send_on_purchase) : true
+    );
     setDailyAlertLimit(
       settings.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
     );
     setTemplate(settings.message_template || '');
+    setPurchaseTemplate(settings.purchase_template || '');
   }, [settings]);
 
   function handleLanguageChange(nextLang) {
     setMessageLanguage(nextLang);
     if (templatePresets[nextLang]) {
       setTemplate(templatePresets[nextLang]);
+    }
+    if (purchasePresets[nextLang]) {
+      setPurchaseTemplate(purchasePresets[nextLang]);
     }
   }
 
@@ -72,7 +84,7 @@ export function SettingsView({ settingsData, onSave }) {
     .split('{excess}')
     .join('₹50')
     .split('{phone}')
-    .join(ownerPhone || '+919876543210');
+    .join(ownerPhone || '+919000394494');
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -89,8 +101,10 @@ export function SettingsView({ settingsData, onSave }) {
         message_language: messageLanguage,
         alert_on_subsequent_credit: alertSubsequent,
         daily_auto_reminder: dailyAutoReminder,
+        auto_send_on_purchase: autoSendOnPurchase,
         daily_alert_limit: Number(dailyAlertLimit),
         message_template: template.trim(),
+        purchase_template: purchaseTemplate.trim(),
       });
       setSavedNotice(true);
     } catch (err) {
@@ -162,15 +176,18 @@ export function SettingsView({ settingsData, onSave }) {
 
         <div className="field">
           <label className="field-label" htmlFor="set-phone">
-            Shop Contact Number (Optional)
+            Shop Sender / Contact Number (From)
           </label>
           <input
             id="set-phone"
             className="input"
-            placeholder="e.g., 9876543210"
+            placeholder="e.g., 9000394494"
             value={ownerPhone}
             onChange={(e) => setOwnerPhone(e.target.value)}
           />
+          <span className="field-hint">
+            Included in every alert as the shop sender/reply number (e.g., +919000394494).
+          </span>
         </div>
 
         <div className="form-grid-2">
@@ -226,6 +243,18 @@ export function SettingsView({ settingsData, onSave }) {
             )}
           </div>
         </div>
+
+        <label className="checkbox-row">
+          <input
+            type="checkbox"
+            checked={autoSendOnPurchase}
+            onChange={(e) => setAutoSendOnPurchase(e.target.checked)}
+          />
+          <span>
+            <strong>Auto-send item receipt message</strong> whenever a customer buys new items on
+            credit (includes items bought, bill amount, total due &amp; shop number)
+          </span>
+        </label>
 
         <label className="checkbox-row">
           <input
@@ -291,6 +320,23 @@ export function SettingsView({ settingsData, onSave }) {
             Available variables: <code>{'{name}'}</code>, <code>{'{shop_name}'}</code>,{' '}
             <code>{'{balance}'}</code>, <code>{'{limit}'}</code>, <code>{'{excess}'}</code>,{' '}
             <code>{'{phone}'}</code>
+          </span>
+        </div>
+
+        <div className="field">
+          <label className="field-label" htmlFor="set-purchase-template">
+            New Item Purchase Message Template
+          </label>
+          <textarea
+            id="set-purchase-template"
+            rows={4}
+            className="textarea"
+            required
+            value={purchaseTemplate}
+            onChange={(e) => setPurchaseTemplate(e.target.value)}
+          />
+          <span className="field-hint">
+            Also supports <code>{'{items}'}</code> and <code>{'{amount}'}</code>.
           </span>
         </div>
 

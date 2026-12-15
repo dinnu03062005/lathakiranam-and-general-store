@@ -186,8 +186,12 @@ export default function App() {
 
     if (result.autoMessage) {
       const channels = (result.autoMessage.channels_sent || []).join(' + ');
+      const label =
+        result.autoMessage.trigger_type === 'purchase_receipt'
+          ? 'Item Purchase Message'
+          : 'Daily Limit Auto-Alert';
       showToast(
-        `Daily Auto-Alert (${channels || 'sent'}) for ${result.customer.name}!`,
+        `${label} (${channels || 'sent'}) for ${result.customer.name}!`,
         result.autoMessage.message_text,
         result.autoMessage.whatsapp_link,
         result.autoMessage.sms_link

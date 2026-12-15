@@ -347,12 +347,34 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
   const limit = Number(updatedCustomer.credit_limit);
 
   if (txInput.type === 'credit' && Boolean(updatedCustomer.auto_alert_enabled)) {
+    const itemsText =
+      Array.isArray(txInput.items) && txInput.items.length > 0
+        ? txInput.items
+            .map((i) =>
+              i.qty ? `${i.name} (${i.qty}) ₹${i.price}` : `${i.name} ₹${i.price}`
+            )
+            .join(', ')
+        : txInput.description || 'Items';
+
     const reachedOrExceeded = newBalance >= limit && newBalance > 0;
     if (reachedOrExceeded && (await canSendDailyLimitAlertToday(db, customerId))) {
       const triggerType = newBalance > limit ? 'limit_exceeded' : 'limit_reached';
       autoMessage = await sendAndLogMessage(db, {
         customer: updatedCustomer,
         triggerType,
+        itemsText,
+        amount,
+        fetchImpl,
+      });
+    } else if (
+      settings.auto_send_on_purchase === undefined ||
+      Boolean(settings.auto_send_on_purchase)
+    ) {
+      autoMessage = await sendAndLogMessage(db, {
+        customer: updatedCustomer,
+        triggerType: 'purchase_receipt',
+        itemsText,
+        amount,
         fetchImpl,
       });
     }

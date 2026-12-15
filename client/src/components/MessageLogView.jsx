@@ -4,6 +4,7 @@ import { formatDateTime } from '../api.js';
 const TRIGGER_LABELS = {
   limit_reached: 'Limit Reached (Daily Auto)',
   limit_exceeded: 'Limit Exceeded (Daily Auto)',
+  purchase_receipt: 'Item Purchase Alert (Auto)',
   manual_reminder: '1-Click Reminder',
   test: 'Test Alert',
 };
@@ -100,7 +101,10 @@ export function MessageLogView({
                 >
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                     <strong>{msg.customer_name}</strong>
-                    <span className="field-hint tabular">{msg.phone}</span>
+                    <span className="field-hint tabular">To: {msg.phone}</span>
+                    {msg.from_phone && (
+                      <span className="field-hint tabular">From: {msg.from_phone}</span>
+                    )}
                     <span className="badge badge-muted">
                       {CHANNEL_LABELS[msg.channel] || msg.channel}
                     </span>
