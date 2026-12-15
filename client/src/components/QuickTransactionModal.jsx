@@ -209,12 +209,17 @@ export function QuickTransactionModal({ customer, initialType, onClose, onSubmit
                 <div>
                   Current Due:{' '}
                   <strong className="tabular">{formatINR(customer.current_balance)}</strong> / Limit:{' '}
-                  <strong className="tabular">{formatINR(customer.credit_limit)}</strong>
+                  <strong className="tabular">{formatINR(customer.credit_limit)}</strong> · Available:{' '}
+                  <strong className="tabular">{formatINR(customer.remaining_credit)}</strong>
                 </div>
                 {effectiveAmount > 0 && (
                   <div style={{ marginTop: 4 }}>
-                    New Balance after entry:{' '}
-                    <strong className="tabular">{formatINR(projectedBalance)}</strong>
+                    New Balance:{' '}
+                    <strong className="tabular">{formatINR(projectedBalance)}</strong> · Available
+                    after entry:{' '}
+                    <strong className="tabular">
+                      {formatINR(Math.max(0, customer.credit_limit - projectedBalance))}
+                    </strong>
                   </div>
                 )}
               </div>

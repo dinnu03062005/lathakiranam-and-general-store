@@ -2,6 +2,11 @@ import { AlertTriangle, IndianRupee, MessageSquare, TrendingUp } from 'lucide-re
 import { formatINR } from '../api.js';
 
 export function SummaryCards({ summary }) {
+  const totalAvailable = Math.max(
+    0,
+    (Number(summary.total_limit) || 0) - (Number(summary.total_outstanding) || 0)
+  );
+
   return (
     <section className="summary-grid" aria-label="Shop credit summary">
       <div className="summary-card">
@@ -13,7 +18,8 @@ export function SummaryCards({ summary }) {
           {formatINR(summary.total_outstanding)}
         </div>
         <div className="summary-sub">
-          Across {summary.total_customers} customer{summary.total_customers === 1 ? '' : 's'}
+          {summary.total_customers} customer{summary.total_customers === 1 ? '' : 's'} ·
+          Available: <strong className="tabular">{formatINR(totalAvailable)}</strong>
         </div>
       </div>
 

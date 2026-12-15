@@ -140,6 +140,17 @@ export function CustomerList({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
+                  <div className="field-hint tabular">
+                    Available Credit:{' '}
+                    <strong
+                      style={{
+                        color:
+                          customer.remaining_credit > 0 ? 'var(--primary)' : 'var(--danger)',
+                      }}
+                    >
+                      {formatINR(customer.remaining_credit)}
+                    </strong>
+                  </div>
                 </div>
 
                 <div className="row-actions">
