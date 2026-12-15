@@ -153,9 +153,15 @@ export default function App() {
     setDetailCustomerId(null);
   }
 
-  function showToast(title, body, whatsappLink, smsLink) {
-    setToast({ title, body, whatsappLink, smsLink });
+  function showToast(title, body, whatsappLink, smsLink, autoCloseMs = 0) {
+    setToast({ title, body, whatsappLink, smsLink, autoCloseMs });
   }
+
+  useEffect(() => {
+    if (!toast?.autoCloseMs) return undefined;
+    const timer = setTimeout(() => setToast(null), toast.autoCloseMs);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   async function handleSaveCustomer(payload) {
     if (customerModal?.mode === 'edit' && customerModal.customer) {
@@ -185,16 +191,22 @@ export default function App() {
     setDetailRefreshKey((k) => k + 1);
 
     if (result.autoMessage) {
+      const logs = result.autoMessage.logs || [result.autoMessage];
+      const anyLiveSent = logs.some((l) => l.status === 'sent');
+      const allLiveSent = logs.every((l) => l.status === 'sent');
       const channels = (result.autoMessage.channels_sent || []).join(' + ');
       const label =
         result.autoMessage.trigger_type === 'purchase_receipt'
           ? 'Item Purchase Message'
           : 'Daily Limit Auto-Alert';
       showToast(
-        `${label} (${channels || 'sent'}) for ${result.customer.name}!`,
+        anyLiveSent
+          ? `Sent Automatically (${channels}) to ${result.customer.name}`
+          : `${label} (${channels || 'sent'}) for ${result.customer.name}!`,
         result.autoMessage.message_text,
-        result.autoMessage.whatsapp_link,
-        result.autoMessage.sms_link
+        allLiveSent ? null : result.autoMessage.whatsapp_link,
+        allLiveSent ? null : result.autoMessage.sms_link,
+        allLiveSent ? 3000 : 0
       );
     } else {
       showToast(

@@ -235,17 +235,19 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
       body: JSON.stringify({
         route: 'q',
         message: messageText,
-        language: 'unicode',
         numbers: digits,
       }),
     });
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok || json.return === false) {
+      const errMsg = Array.isArray(json.message)
+        ? json.message.join(' ')
+        : json.message;
       return {
         status: 'failed',
         channel: 'sms_fast2sms',
         providerMessageId: null,
-        errorMessage: json.message || `Fast2SMS error (${resp.status})`,
+        errorMessage: errMsg || `Fast2SMS error (${resp.status})`,
       };
     }
     return {
