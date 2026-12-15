@@ -22,14 +22,10 @@ export function SettingsView({ settingsData, onSave }) {
   const [dailyAutoReminder, setDailyAutoReminder] = useState(
     settings?.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
   );
-  const [autoSendOnPurchase, setAutoSendOnPurchase] = useState(
-    settings?.auto_send_on_purchase !== undefined ? Boolean(settings.auto_send_on_purchase) : true
-  );
   const [dailyAlertLimit, setDailyAlertLimit] = useState(
-    settings?.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
+    settings?.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '1'
   );
   const [template, setTemplate] = useState(settings?.message_template || '');
-  const [purchaseTemplate, setPurchaseTemplate] = useState(settings?.purchase_template || '');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [error, setError] = useState('');
@@ -52,23 +48,16 @@ export function SettingsView({ settingsData, onSave }) {
     setDailyAutoReminder(
       settings.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
     );
-    setAutoSendOnPurchase(
-      settings.auto_send_on_purchase !== undefined ? Boolean(settings.auto_send_on_purchase) : true
-    );
     setDailyAlertLimit(
-      settings.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '5'
+      settings.daily_alert_limit !== undefined ? String(settings.daily_alert_limit) : '1'
     );
     setTemplate(settings.message_template || '');
-    setPurchaseTemplate(settings.purchase_template || '');
   }, [settings]);
 
   function handleLanguageChange(nextLang) {
     setMessageLanguage(nextLang);
     if (templatePresets[nextLang]) {
       setTemplate(templatePresets[nextLang]);
-    }
-    if (purchasePresets[nextLang]) {
-      setPurchaseTemplate(purchasePresets[nextLang]);
     }
   }
 
@@ -101,10 +90,9 @@ export function SettingsView({ settingsData, onSave }) {
         message_language: messageLanguage,
         alert_on_subsequent_credit: alertSubsequent,
         daily_auto_reminder: dailyAutoReminder,
-        auto_send_on_purchase: autoSendOnPurchase,
+        auto_send_on_purchase: false,
         daily_alert_limit: Number(dailyAlertLimit),
         message_template: template.trim(),
-        purchase_template: purchaseTemplate.trim(),
       });
       setSavedNotice(true);
     } catch (err) {
@@ -247,24 +235,12 @@ export function SettingsView({ settingsData, onSave }) {
         <label className="checkbox-row">
           <input
             type="checkbox"
-            checked={autoSendOnPurchase}
-            onChange={(e) => setAutoSendOnPurchase(e.target.checked)}
-          />
-          <span>
-            <strong>Auto-send item receipt message</strong> whenever a customer buys new items on
-            credit (includes items bought, bill amount, total due &amp; shop number)
-          </span>
-        </label>
-
-        <label className="checkbox-row">
-          <input
-            type="checkbox"
             checked={dailyAutoReminder}
             onChange={(e) => setDailyAutoReminder(e.target.checked)}
           />
           <span>
-            <strong>Send automatic limit alerts daily</strong> to customers who reach or remain
-            over their credit limit (WhatsApp + SMS, or SMS automatically if no WhatsApp)
+            <strong>Send automatic limit alert once per day</strong> to customers who reach or
+            remain over their credit limit (WhatsApp + SMS, or SMS automatically if no WhatsApp)
           </span>
         </label>
 
@@ -320,23 +296,6 @@ export function SettingsView({ settingsData, onSave }) {
             Available variables: <code>{'{name}'}</code>, <code>{'{shop_name}'}</code>,{' '}
             <code>{'{balance}'}</code>, <code>{'{limit}'}</code>, <code>{'{excess}'}</code>,{' '}
             <code>{'{phone}'}</code>
-          </span>
-        </div>
-
-        <div className="field">
-          <label className="field-label" htmlFor="set-purchase-template">
-            New Item Purchase Message Template
-          </label>
-          <textarea
-            id="set-purchase-template"
-            rows={4}
-            className="textarea"
-            required
-            value={purchaseTemplate}
-            onChange={(e) => setPurchaseTemplate(e.target.value)}
-          />
-          <span className="field-hint">
-            Also supports <code>{'{items}'}</code> and <code>{'{amount}'}</code>.
           </span>
         </div>
 

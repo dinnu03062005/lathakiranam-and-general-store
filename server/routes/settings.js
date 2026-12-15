@@ -12,12 +12,11 @@ function sanitizeSettings(row) {
   const { pin_hash: _pinHash, session_secret: _sessionSecret, ...safe } = row;
   return {
     ...safe,
-    daily_alert_limit: Number(safe.daily_alert_limit || 5),
+    daily_alert_limit: Number(safe.daily_alert_limit || 1),
     alert_on_subsequent_credit: Boolean(safe.alert_on_subsequent_credit),
     daily_auto_reminder:
       safe.daily_auto_reminder !== undefined ? Boolean(safe.daily_auto_reminder) : true,
-    auto_send_on_purchase:
-      safe.auto_send_on_purchase !== undefined ? Boolean(safe.auto_send_on_purchase) : true,
+    auto_send_on_purchase: false,
   };
 }
 
@@ -118,7 +117,7 @@ export function createSettingsRouter(db) {
       const rawDailyLimit =
         body.daily_alert_limit !== undefined
           ? Number(body.daily_alert_limit)
-          : Number(current.daily_alert_limit ?? 5);
+          : Number(current.daily_alert_limit ?? 1);
       if (!Number.isInteger(rawDailyLimit) || rawDailyLimit < 1 || rawDailyLimit > 10) {
         return res
           .status(400)

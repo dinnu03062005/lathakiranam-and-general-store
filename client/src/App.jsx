@@ -195,14 +195,10 @@ export default function App() {
       const anyLiveSent = logs.some((l) => l.status === 'sent');
       const allLiveSent = logs.every((l) => l.status === 'sent');
       const channels = (result.autoMessage.channels_sent || []).join(' + ');
-      const label =
-        result.autoMessage.trigger_type === 'purchase_receipt'
-          ? 'Item Purchase Message'
-          : 'Daily Limit Auto-Alert';
       showToast(
         anyLiveSent
           ? `Sent Automatically (${channels}) to ${result.customer.name}`
-          : `${label} (${channels || 'sent'}) for ${result.customer.name}!`,
+          : `Daily Limit Auto-Alert (${channels || 'sent'}) for ${result.customer.name}!`,
         result.autoMessage.message_text,
         allLiveSent ? null : result.autoMessage.whatsapp_link,
         allLiveSent ? null : result.autoMessage.sms_link,

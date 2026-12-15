@@ -60,7 +60,7 @@ function enrichCustomer(customer, settings, dailyAlertsToday = 0) {
 
   const hasWhatsApp = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
   const hasSms = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
-  const dailyAlertLimit = Math.max(1, Number(settings?.daily_alert_limit) || 5);
+  const dailyAlertLimit = Math.max(1, Number(settings?.daily_alert_limit) || 1);
 
   return {
     ...customer,
@@ -362,17 +362,6 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
       autoMessage = await sendAndLogMessage(db, {
         customer: updatedCustomer,
         triggerType,
-        itemsText,
-        amount,
-        fetchImpl,
-      });
-    } else if (
-      settings.auto_send_on_purchase === undefined ||
-      Boolean(settings.auto_send_on_purchase)
-    ) {
-      autoMessage = await sendAndLogMessage(db, {
-        customer: updatedCustomer,
-        triggerType: 'purchase_receipt',
         itemsText,
         amount,
         fetchImpl,

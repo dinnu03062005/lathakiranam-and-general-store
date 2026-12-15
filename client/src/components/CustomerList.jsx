@@ -101,7 +101,9 @@ export function CustomerList({
                     )}
                     {customer.daily_alerts_today > 0 && (
                       <span className="badge badge-ok tabular">
-                        Alerts Today: {customer.daily_alerts_today}/{customer.daily_alert_limit || 5}
+                        {(customer.daily_alert_limit || 1) === 1
+                          ? 'Alerted Today'
+                          : `Alerts Today: ${customer.daily_alerts_today}/${customer.daily_alert_limit}`}
                       </span>
                     )}
                     {!customer.has_whatsapp && (

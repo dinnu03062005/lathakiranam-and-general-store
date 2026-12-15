@@ -36,7 +36,7 @@ export function MessageLogView({
   const isSimulatedMode =
     (!settings?.messaging_provider || settings.messaging_provider === 'simulated') &&
     (!settings?.sms_provider || settings.sms_provider === 'simulated');
-  const maxDaily = settings?.daily_alert_limit || 5;
+  const maxDaily = settings?.daily_alert_limit || 1;
 
   return (
     <section className="panel">
@@ -55,7 +55,9 @@ export function MessageLogView({
             <BellRing size={14} />
             {runningDaily
               ? 'Sending...'
-              : `Send Daily Limit Alerts Now (Up to ${maxDaily}/Day)`}
+              : maxDaily === 1
+                ? 'Send Daily Limit Alerts Now (Once/Day)'
+                : `Send Daily Limit Alerts Now (Up to ${maxDaily}/Day)`}
           </button>
           <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
             <RefreshCw size={14} /> Refresh

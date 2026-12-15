@@ -239,8 +239,8 @@ async function initSqliteSchema(db, sqliteDb, resolvedPath) {
       message_language TEXT NOT NULL DEFAULT 'bilingual',
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
       daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
-      daily_alert_limit INTEGER NOT NULL DEFAULT 5,
-      auto_send_on_purchase INTEGER NOT NULL DEFAULT 1,
+      daily_alert_limit INTEGER NOT NULL DEFAULT 1,
+      auto_send_on_purchase INTEGER NOT NULL DEFAULT 0,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
       purchase_template TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
@@ -397,8 +397,8 @@ async function initPostgresSchema(db) {
       message_language TEXT NOT NULL DEFAULT 'bilingual',
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
       daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
-      daily_alert_limit INTEGER NOT NULL DEFAULT 5,
-      auto_send_on_purchase INTEGER NOT NULL DEFAULT 1,
+      daily_alert_limit INTEGER NOT NULL DEFAULT 1,
+      auto_send_on_purchase INTEGER NOT NULL DEFAULT 0,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
       purchase_template TEXT NOT NULL DEFAULT '${DEFAULT_PURCHASE_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
@@ -479,6 +479,14 @@ export async function initDatabase(dbPath) {
      SET message_template = ?, message_language = 'bilingual'
      WHERE id = 1 AND message_template = ?`,
     [DEFAULT_TEMPLATE, OLD_ENGLISH_TEMPLATE]
+  );
+
+  // Switch legacy 5/day + per-purchase defaults to once-daily limit alerts only
+  await db.run(
+    `UPDATE shop_settings SET daily_alert_limit = 1 WHERE id = 1 AND daily_alert_limit = 5`
+  );
+  await db.run(
+    `UPDATE shop_settings SET auto_send_on_purchase = 0 WHERE id = 1 AND auto_send_on_purchase = 1`
   );
 
   return db;

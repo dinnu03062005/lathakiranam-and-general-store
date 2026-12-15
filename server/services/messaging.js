@@ -316,11 +316,11 @@ export async function getDailyLimitAlertCountToday(db, customerId) {
 
 /**
  * Returns true if the customer can still receive an automatic limit alert today
- * under the shop's daily_alert_limit (default: 5 times per day).
+ * under the shop's daily_alert_limit (default: 1 time per day).
  */
 export async function canSendDailyLimitAlertToday(db, customerId) {
   const settings = await getShopSettings(db);
-  const maxPerDay = Math.max(1, Number(settings?.daily_alert_limit) || 5);
+  const maxPerDay = Math.max(1, Number(settings?.daily_alert_limit) || 1);
   return (await getDailyLimitAlertCountToday(db, customerId)) < maxPerDay;
 }
 

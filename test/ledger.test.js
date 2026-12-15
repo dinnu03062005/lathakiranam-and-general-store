@@ -128,7 +128,7 @@ describe('Village Credit Ledger API', () => {
     });
     const id = created.customer.id;
 
-    // Step 1: Credit below limit -> sends item purchase receipt with shop number +919000394494
+    // Step 1: Credit below limit -> NO auto message sent for normal purchase
     const tx1 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
       body: JSON.stringify({
@@ -139,11 +139,7 @@ describe('Village Credit Ledger API', () => {
     });
     assert.equal(tx1.status, 201);
     assert.equal(tx1.body.customer.current_balance, 600);
-    assert.ok(tx1.body.autoMessage);
-    assert.equal(tx1.body.autoMessage.trigger_type, 'purchase_receipt');
-    assert.equal(tx1.body.autoMessage.from_phone, '+919000394494');
-    assert.match(tx1.body.autoMessage.message_text, /Rice & oil/);
-    assert.match(tx1.body.autoMessage.message_text, /\+919000394494/);
+    assert.equal(tx1.body.autoMessage, null);
 
     // Step 2: Credit pushes balance to 1100 (over 1000 limit) -> limit exceeded alert fires with items!
     const tx2 = await api(`/api/customers/${id}/transactions`, {
@@ -186,10 +182,10 @@ describe('Village Credit Ledger API', () => {
     assert.equal(tx3.body.customer.limit_status, 'ok');
     assert.equal(tx3.body.autoMessage, null);
 
-    // Step 4: Verify message log recorded both purchase & limit alerts across WA + SMS
+    // Step 4: Verify message log recorded only the limit alert (WA + SMS)
     const logs = await api('/api/messages');
     assert.equal(logs.status, 200);
-    assert.equal(logs.body.messages.length, 4);
+    assert.equal(logs.body.messages.length, 2);
     assert.equal(logs.body.messages[0].customer_name, 'Anita Devi');
   });
 
@@ -349,7 +345,7 @@ describe('Village Credit Ledger API', () => {
     assert.equal(detail.body.transactions[1].entry_date, '2026-12-14');
   });
 
-  it('auto-sends SMS when customer has no WhatsApp and caps auto-alerts at 5 times per day', async () => {
+  it('auto-sends SMS when customer has no WhatsApp and sends only once per day per customer', async () => {
     const { body: created } = await api('/api/customers', {
       method: 'POST',
       body: JSON.stringify({
@@ -364,34 +360,30 @@ describe('Village Credit Ledger API', () => {
     assert.equal(created.customer.has_whatsapp, false);
     assert.equal(created.customer.has_sms, true);
 
-    // Alerts 1..5 on the same day should succeed
-    for (let i = 1; i <= 5; i++) {
-      const tx = await api(`/api/customers/${id}/transactions`, {
-        method: 'POST',
-        body: JSON.stringify({ type: 'credit', amount: i === 1 ? 550 : 20 }),
-      });
-      assert.equal(tx.status, 201);
-      assert.ok(tx.body.autoMessage, `Expected autoMessage #${i}`);
-      assert.deepEqual(tx.body.autoMessage.channels_sent, ['sms_simulated']);
-      assert.equal(tx.body.autoMessage.whatsapp_link, null);
-      assert.equal(tx.body.customer.daily_alerts_today, i);
-    }
+    // 1st credit reaching limit today -> sends 1 daily alert via SMS
+    const tx1 = await api(`/api/customers/${id}/transactions`, {
+      method: 'POST',
+      body: JSON.stringify({ type: 'credit', amount: 550 }),
+    });
+    assert.equal(tx1.status, 201);
+    assert.ok(tx1.body.autoMessage);
+    assert.deepEqual(tx1.body.autoMessage.channels_sent, ['sms_simulated']);
+    assert.equal(tx1.body.autoMessage.whatsapp_link, null);
+    assert.equal(tx1.body.customer.daily_alerts_today, 1);
 
-    // 6th credit same day exceeds daily limit alert cap of 5, so sends purchase_receipt instead
-    const tx6 = await api(`/api/customers/${id}/transactions`, {
+    // 2nd credit same day -> NO additional auto-alert today
+    const tx2 = await api(`/api/customers/${id}/transactions`, {
       method: 'POST',
       body: JSON.stringify({
         type: 'credit',
         items: [{ name: 'Milk', qty: '1 L', price: 60 }],
       }),
     });
-    assert.equal(tx6.status, 201);
-    assert.ok(tx6.body.autoMessage);
-    assert.equal(tx6.body.autoMessage.trigger_type, 'purchase_receipt');
-    assert.match(tx6.body.autoMessage.message_text, /Milk \(1 L\) ₹60/);
-    assert.equal(tx6.body.customer.daily_alerts_today, 5);
+    assert.equal(tx2.status, 201);
+    assert.equal(tx2.body.autoMessage, null);
+    assert.equal(tx2.body.customer.daily_alerts_today, 1);
 
-    // Daily sweep also skips customer who already reached 5 alerts today
+    // Daily sweep also skips customer already alerted today
     const dailyRun = await api('/api/messages/run-daily', { method: 'POST' });
     assert.equal(dailyRun.status, 200);
     assert.equal(dailyRun.body.sent_count, 0);
