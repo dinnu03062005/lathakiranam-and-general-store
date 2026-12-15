@@ -14,6 +14,9 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
       ? Boolean(initialCustomer.auto_alert_enabled)
       : true
   );
+  const [hasWhatsApp, setHasWhatsApp] = useState(
+    initialCustomer?.has_whatsapp !== undefined ? Boolean(initialCustomer.has_whatsapp) : true
+  );
   const [notes, setNotes] = useState(initialCustomer?.notes || '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -29,6 +32,7 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
         area: area.trim(),
         credit_limit: Number(creditLimit),
         auto_alert_enabled: autoAlert,
+        has_whatsapp: hasWhatsApp,
         notes: notes.trim(),
       });
       onClose();
@@ -129,6 +133,18 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
                 onChange={(e) => setNotes(e.target.value)}
               />
             </div>
+
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={hasWhatsApp}
+                onChange={(e) => setHasWhatsApp(e.target.checked)}
+              />
+              <span>
+                <strong>Customer uses WhatsApp</strong> (if unchecked, alerts automatically go via
+                SMS only)
+              </span>
+            </label>
 
             <label className="checkbox-row">
               <input

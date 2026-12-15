@@ -61,6 +61,18 @@ export function buildWhatsAppLink(phone, messageText) {
 }
 
 /**
+ * Builds an sms: deep link for one-click SMS from mobile browsers.
+ * @param {string} phone - E.164 phone number (e.g. +919876543210)
+ * @param {string} messageText
+ * @returns {string}
+ */
+export function buildSmsLink(phone, messageText) {
+  const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+  const encoded = encodeURIComponent(messageText || '');
+  return `sms:${cleanPhone}?body=${encoded}`;
+}
+
+/**
  * Renders a message template using customer and shop details.
  * @param {string} template
  * @param {object} vars

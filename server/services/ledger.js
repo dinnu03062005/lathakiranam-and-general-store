@@ -1,4 +1,8 @@
-import { buildWhatsAppLink, renderMessageTemplate } from '../utils/format.js';
+import {
+  buildSmsLink,
+  buildWhatsAppLink,
+  renderMessageTemplate,
+} from '../utils/format.js';
 import { getShopSettings, sendAndLogMessage } from './messaging.js';
 
 function parseItemsJson(raw) {
@@ -49,13 +53,17 @@ function enrichCustomer(customer, settings) {
     ownerPhone: settings.owner_phone,
   });
 
+  const hasWhatsApp = customer.has_whatsapp === undefined ? true : Boolean(customer.has_whatsapp);
+
   return {
     ...customer,
     auto_alert_enabled: Boolean(customer.auto_alert_enabled),
+    has_whatsapp: hasWhatsApp,
     utilization_pct: utilizationPct,
     limit_status: limitStatus,
     remaining_credit: Math.max(0, Math.round((limit - balance) * 100) / 100),
-    whatsapp_link: buildWhatsAppLink(customer.phone, previewMessage),
+    whatsapp_link: hasWhatsApp ? buildWhatsAppLink(customer.phone, previewMessage) : null,
+    sms_link: buildSmsLink(customer.phone, previewMessage),
   };
 }
 
@@ -164,6 +172,7 @@ export function getCustomerDetail(db, customerId) {
     .map((m) => ({
       ...m,
       whatsapp_link: buildWhatsAppLink(m.phone, m.message_text),
+      sms_link: buildSmsLink(m.phone, m.message_text),
     }));
 
   return {
@@ -181,8 +190,8 @@ export function getCustomerDetail(db, customerId) {
 export function createCustomer(db, data) {
   const settings = getShopSettings(db);
   const stmt = db.prepare(`
-    INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, notes)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, has_whatsapp, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const info = stmt.run(
     data.name,
@@ -190,6 +199,7 @@ export function createCustomer(db, data) {
     data.area || '',
     data.credit_limit,
     data.auto_alert_enabled ?? 1,
+    data.has_whatsapp ?? 1,
     data.notes || ''
   );
 
@@ -215,13 +225,14 @@ export function updateCustomer(db, customerId, updates) {
     area: updates.area ?? existing.area,
     credit_limit: updates.credit_limit ?? existing.credit_limit,
     auto_alert_enabled: updates.auto_alert_enabled ?? existing.auto_alert_enabled,
+    has_whatsapp: updates.has_whatsapp ?? existing.has_whatsapp,
     notes: updates.notes ?? existing.notes,
   };
 
   db.prepare(`
     UPDATE customers
     SET name = ?, phone = ?, area = ?, credit_limit = ?, auto_alert_enabled = ?,
-        notes = ?, updated_at = datetime('now')
+        has_whatsapp = ?, notes = ?, updated_at = datetime('now')
     WHERE id = ?
   `).run(
     next.name,
@@ -229,6 +240,7 @@ export function updateCustomer(db, customerId, updates) {
     next.area,
     next.credit_limit,
     next.auto_alert_enabled,
+    next.has_whatsapp,
     next.notes,
     customerId
   );

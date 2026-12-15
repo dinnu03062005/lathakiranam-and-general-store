@@ -151,8 +151,13 @@ export default function App() {
     setDetailCustomerId(null);
   }
 
-  function showToast(title, body, whatsappLink) {
-    setToast({ title, body, whatsappLink });
+  function showToast(title, body, links = {}) {
+    setToast({
+      title,
+      body,
+      whatsappLink: links.whatsappLink || null,
+      smsLink: links.smsLink || null,
+    });
   }
 
   async function handleSaveCustomer(payload) {
@@ -183,10 +188,19 @@ export default function App() {
     setDetailRefreshKey((k) => k + 1);
 
     if (result.autoMessage) {
+      const channelText =
+        (result.autoMessage.logs || []).length > 1
+          ? 'WhatsApp + SMS'
+          : String(result.autoMessage.channel || '').startsWith('sms')
+            ? 'SMS (No WhatsApp)'
+            : 'WhatsApp';
       showToast(
-        `Auto-Message Triggered for ${result.customer.name}!`,
+        `Auto-Alert Sent (${channelText}) — ${result.customer.name}`,
         result.autoMessage.message_text,
-        result.autoMessage.whatsapp_link
+        {
+          whatsappLink: result.autoMessage.whatsapp_link,
+          smsLink: result.autoMessage.sms_link,
+        }
       );
     } else {
       showToast(
@@ -198,15 +212,20 @@ export default function App() {
 
   async function handleSendReminder(customer) {
     try {
-      const { message } = await api.sendManualReminder(customer.id);
+      const { message, messages: sentLogs } = await api.sendManualReminder(customer.id);
       await loadMessages();
       await loadCustomers();
       setDetailRefreshKey((k) => k + 1);
-      showToast(
-        `Reminder logged for ${customer.name}`,
-        message.message_text,
-        message.whatsapp_link
-      );
+      const channelText =
+        (sentLogs || []).length > 1
+          ? 'WhatsApp + SMS'
+          : String(message.channel || '').startsWith('sms')
+            ? 'SMS (No WhatsApp)'
+            : 'WhatsApp';
+      showToast(`Alert Logged (${channelText}) — ${customer.name}`, message.message_text, {
+        whatsappLink: message.whatsapp_link,
+        smsLink: message.sms_link,
+      });
     } catch (err) {
       setErrorBanner(err.message || 'Could not send reminder.');
     }
@@ -435,16 +454,23 @@ export default function App() {
             </button>
           </div>
           <div className="toast-body">{toast.body}</div>
-          {toast.whatsappLink && (
-            <div>
-              <a
-                className="btn btn-sm btn-whatsapp"
-                href={toast.whatsappLink}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <ExternalLink size={13} /> Open in WhatsApp
-              </a>
+          {(toast.whatsappLink || toast.smsLink) && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              {toast.whatsappLink && (
+                <a
+                  className="btn btn-sm btn-whatsapp"
+                  href={toast.whatsappLink}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <ExternalLink size={13} /> Open WhatsApp
+                </a>
+              )}
+              {toast.smsLink && (
+                <a className="btn btn-sm btn-light" href={toast.smsLink}>
+                  <ExternalLink size={13} /> Open SMS App
+                </a>
+              )}
             </div>
           )}
         </div>

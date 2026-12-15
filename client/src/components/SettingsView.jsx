@@ -11,6 +11,8 @@ export function SettingsView({ settingsData, onSave }) {
   const [ownerName, setOwnerName] = useState(settings?.owner_name || '');
   const [ownerPhone, setOwnerPhone] = useState(settings?.owner_phone || '');
   const [provider, setProvider] = useState(settings?.messaging_provider || 'simulated');
+  const [smsProvider, setSmsProvider] = useState(settings?.sms_provider || 'simulated');
+  const [deliveryMode, setDeliveryMode] = useState(settings?.delivery_mode || 'both');
   const [messageLanguage, setMessageLanguage] = useState(
     settings?.message_language || 'bilingual'
   );
@@ -34,6 +36,8 @@ export function SettingsView({ settingsData, onSave }) {
     setOwnerName(settings.owner_name || '');
     setOwnerPhone(settings.owner_phone || '');
     setProvider(settings.messaging_provider || 'simulated');
+    setSmsProvider(settings.sms_provider || 'simulated');
+    setDeliveryMode(settings.delivery_mode || 'both');
     setMessageLanguage(settings.message_language || 'bilingual');
     setAlertSubsequent(Boolean(settings.alert_on_subsequent_credit));
     setTemplate(settings.message_template || '');
@@ -71,6 +75,8 @@ export function SettingsView({ settingsData, onSave }) {
         owner_name: ownerName.trim(),
         owner_phone: ownerPhone.trim(),
         messaging_provider: provider,
+        sms_provider: smsProvider,
+        delivery_mode: deliveryMode,
         message_language: messageLanguage,
         alert_on_subsequent_credit: alertSubsequent,
         message_template: template.trim(),
@@ -158,8 +164,33 @@ export function SettingsView({ settingsData, onSave }) {
           </div>
 
           <div className="field">
+            <label className="field-label" htmlFor="set-delivery-mode">
+              WhatsApp &amp; SMS Rule
+            </label>
+            <select
+              id="set-delivery-mode"
+              className="select"
+              value={deliveryMode}
+              onChange={(e) => setDeliveryMode(e.target.value)}
+            >
+              <option value="both">
+                Send Both WhatsApp + SMS (Auto-SMS if no WhatsApp)
+              </option>
+              <option value="whatsapp_fallback_sms">
+                WhatsApp First, Auto-SMS if WhatsApp Fails / Missing
+              </option>
+              <option value="whatsapp_only">
+                WhatsApp Only (Auto-SMS if customer has no WhatsApp)
+              </option>
+              <option value="sms_only">SMS Only</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="form-grid-2">
+          <div className="field">
             <label className="field-label" htmlFor="set-provider">
-              Auto-Message Delivery Mode
+              WhatsApp Provider
             </label>
             <select
               id="set-provider"
@@ -167,17 +198,43 @@ export function SettingsView({ settingsData, onSave }) {
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
             >
-              <option value="simulated">Simulated Auto-Message Log (Default)</option>
+              <option value="simulated">Simulated WhatsApp Log (Default)</option>
               <option value="twilio">Twilio WhatsApp API</option>
               <option value="meta_cloud">Meta WhatsApp Business Cloud API</option>
             </select>
-            {providers[provider] && (
+            {providers.whatsapp?.[provider] && (
               <span className="field-hint">
                 Status:{' '}
                 <strong>
-                  {providers[provider].configured
+                  {providers.whatsapp[provider].configured
                     ? 'Ready'
-                    : `Needs env vars: ${(providers[provider].requiredEnv || []).join(', ')}`}
+                    : `Needs env vars: ${(providers.whatsapp[provider].requiredEnv || []).join(', ')}`}
+                </strong>
+              </span>
+            )}
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="set-sms-provider">
+              SMS Provider
+            </label>
+            <select
+              id="set-sms-provider"
+              className="select"
+              value={smsProvider}
+              onChange={(e) => setSmsProvider(e.target.value)}
+            >
+              <option value="simulated">Simulated SMS Log (Default)</option>
+              <option value="fast2sms">Fast2SMS API (India)</option>
+              <option value="twilio_sms">Twilio SMS API</option>
+            </select>
+            {providers.sms?.[smsProvider] && (
+              <span className="field-hint">
+                Status:{' '}
+                <strong>
+                  {providers.sms[smsProvider].configured
+                    ? 'Ready'
+                    : `Needs env vars: ${(providers.sms[smsProvider].requiredEnv || []).join(', ')}`}
                 </strong>
               </span>
             )}

@@ -4,6 +4,13 @@ import { getProviderReadiness, getShopSettings } from '../services/messaging.js'
 import { normalizePhone } from '../utils/format.js';
 
 const ALLOWED_PROVIDERS = new Set(['simulated', 'twilio', 'meta_cloud']);
+const ALLOWED_SMS_PROVIDERS = new Set(['simulated', 'twilio_sms', 'fast2sms']);
+const ALLOWED_DELIVERY_MODES = new Set([
+  'both',
+  'whatsapp_fallback_sms',
+  'whatsapp_only',
+  'sms_only',
+]);
 const ALLOWED_LANGUAGES = new Set(['bilingual', 'english', 'telugu']);
 
 function sanitizeSettings(row) {
@@ -63,7 +70,23 @@ export function createSettingsRouter(db) {
         ? String(body.messaging_provider)
         : current.messaging_provider;
     if (!ALLOWED_PROVIDERS.has(messagingProvider)) {
-      return res.status(400).json({ error: 'Invalid messaging provider.' });
+      return res.status(400).json({ error: 'Invalid WhatsApp messaging provider.' });
+    }
+
+    const smsProvider =
+      body.sms_provider !== undefined
+        ? String(body.sms_provider)
+        : current.sms_provider || 'simulated';
+    if (!ALLOWED_SMS_PROVIDERS.has(smsProvider)) {
+      return res.status(400).json({ error: 'Invalid SMS provider.' });
+    }
+
+    const deliveryMode =
+      body.delivery_mode !== undefined
+        ? String(body.delivery_mode)
+        : current.delivery_mode || 'both';
+    if (!ALLOWED_DELIVERY_MODES.has(deliveryMode)) {
+      return res.status(400).json({ error: 'Invalid delivery mode.' });
     }
 
     const messageLanguage =
@@ -95,6 +118,8 @@ export function createSettingsRouter(db) {
           owner_name = ?,
           owner_phone = ?,
           messaging_provider = ?,
+          sms_provider = ?,
+          delivery_mode = ?,
           message_language = ?,
           alert_on_subsequent_credit = ?,
           message_template = ?,
@@ -105,6 +130,8 @@ export function createSettingsRouter(db) {
       ownerName,
       ownerPhone,
       messagingProvider,
+      smsProvider,
+      deliveryMode,
       messageLanguage,
       alertOnSubsequent,
       messageTemplate

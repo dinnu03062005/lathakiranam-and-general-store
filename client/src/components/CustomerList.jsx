@@ -99,6 +99,9 @@ export function CustomerList({
                     {!customer.auto_alert_enabled && (
                       <span className="badge badge-muted">Auto-alert off</span>
                     )}
+                    {!customer.has_whatsapp && (
+                      <span className="badge badge-muted">SMS Only</span>
+                    )}
                   </div>
 
                   <div className="customer-meta">
@@ -152,12 +155,16 @@ export function CustomerList({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline"
+                    className="btn btn-sm btn-whatsapp"
                     onClick={() => onSendReminder(customer)}
-                    title="Log & send reminder message"
+                    title={
+                      customer.has_whatsapp
+                        ? 'Send WhatsApp + SMS alert in 1 click'
+                        : 'Send SMS alert in 1 click'
+                    }
                   >
                     <MessageCircle size={14} />
-                    Remind
+                    {customer.has_whatsapp ? 'WhatsApp + SMS' : 'Send SMS'}
                   </button>
                 </div>
               </div>

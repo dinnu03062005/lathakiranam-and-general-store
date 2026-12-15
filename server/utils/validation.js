@@ -59,6 +59,12 @@ export function validateCustomerInput(body, options = {}) {
     result.auto_alert_enabled = 1;
   }
 
+  if (body.has_whatsapp !== undefined) {
+    result.has_whatsapp = body.has_whatsapp ? 1 : 0;
+  } else if (!partial) {
+    result.has_whatsapp = 1;
+  }
+
   return { valid: errors.length === 0, errors, data: result };
 }
 

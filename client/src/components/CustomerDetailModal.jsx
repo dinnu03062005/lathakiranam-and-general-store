@@ -140,15 +140,24 @@ export function CustomerDetailModal({
                     className="btn btn-sm btn-whatsapp"
                     onClick={() => onSendReminder(detail.customer)}
                   >
-                    <MessageCircle size={14} /> Send Alert Now
+                    <MessageCircle size={14} />{' '}
+                    {detail.customer.has_whatsapp ? 'Send WhatsApp + SMS' : 'Send SMS Now'}
                   </button>
+                  {detail.customer.whatsapp_link && (
+                    <a
+                      className="btn btn-sm btn-outline"
+                      href={detail.customer.whatsapp_link}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink size={14} /> WhatsApp
+                    </a>
+                  )}
                   <a
                     className="btn btn-sm btn-outline"
-                    href={detail.customer.whatsapp_link}
-                    target="_blank"
-                    rel="noreferrer"
+                    href={detail.customer.sms_link}
                   >
-                    <ExternalLink size={14} /> Open WhatsApp
+                    <ExternalLink size={14} /> SMS App
                   </a>
                 </div>
 

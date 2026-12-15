@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { sendAndLogMessage } from '../services/messaging.js';
-import { buildWhatsAppLink } from '../utils/format.js';
+import { buildSmsLink, buildWhatsAppLink } from '../utils/format.js';
 
 export function createMessagesRouter(db, options = {}) {
   const router = Router();
@@ -13,6 +13,7 @@ export function createMessagesRouter(db, options = {}) {
       .map((row) => ({
         ...row,
         whatsapp_link: buildWhatsAppLink(row.phone, row.message_text),
+        sms_link: buildSmsLink(row.phone, row.message_text),
       }));
     res.json({ messages: rows });
   });
@@ -41,7 +42,7 @@ export function createMessagesRouter(db, options = {}) {
         fetchImpl: options.fetchImpl,
       });
 
-      res.status(201).json({ message });
+      res.status(201).json({ message, messages: message.logs || [message] });
     } catch (err) {
       next(err);
     }

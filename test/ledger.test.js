@@ -160,6 +160,8 @@ describe('Village Credit Ledger API', () => {
     assert.match(tx2.body.autoMessage.message_text, /నమస్తే/);
     assert.match(tx2.body.autoMessage.message_text, /Namaste/);
     assert.match(tx2.body.autoMessage.whatsapp_link, /^https:\/\/wa\.me\/919123456789\?text=/);
+    assert.match(tx2.body.autoMessage.sms_link, /^sms:\+919123456789\?body=/);
+    assert.equal(tx2.body.autoMessage.logs.length, 2);
 
     // Step 3: Payment reduces balance back under limit
     const tx3 = await api(`/api/customers/${id}/transactions`, {
@@ -175,10 +177,12 @@ describe('Village Credit Ledger API', () => {
     assert.equal(tx3.body.customer.limit_status, 'ok');
     assert.equal(tx3.body.autoMessage, null);
 
-    // Step 4: Verify message log recorded the alert
+    // Step 4: Verify message log recorded both WhatsApp and SMS alerts
     const logs = await api('/api/messages');
     assert.equal(logs.status, 200);
-    assert.equal(logs.body.messages.length, 1);
+    assert.equal(logs.body.messages.length, 2);
+    const channels = logs.body.messages.map((m) => m.channel).sort();
+    assert.deepEqual(channels, ['sms_simulated', 'whatsapp_simulated']);
     assert.equal(logs.body.messages[0].customer_name, 'Anita Devi');
   });
 
@@ -336,5 +340,59 @@ describe('Village Credit Ledger API', () => {
     assert.equal(detail.body.transactions.length, 2);
     assert.equal(detail.body.transactions[0].entry_date, '2026-12-15');
     assert.equal(detail.body.transactions[1].entry_date, '2026-12-14');
+  });
+
+  it('auto-sends SMS when customer has no WhatsApp or when WhatsApp fails in fallback mode', async () => {
+    // 1. Customer without WhatsApp -> auto-sends SMS only
+    const { body: noWaCustomer } = await api('/api/customers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Subba Rao',
+        phone: '9440011223',
+        credit_limit: 500,
+        has_whatsapp: false,
+      }),
+    });
+    assert.equal(noWaCustomer.customer.has_whatsapp, false);
+    assert.equal(noWaCustomer.customer.whatsapp_link, null);
+    assert.match(noWaCustomer.customer.sms_link, /^sms:\+919440011223\?body=/);
+
+    const noWaTx = await api(`/api/customers/${noWaCustomer.customer.id}/transactions`, {
+      method: 'POST',
+      body: JSON.stringify({ type: 'credit', amount: 600 }),
+    });
+    assert.equal(noWaTx.body.autoMessage.logs.length, 1);
+    assert.equal(noWaTx.body.autoMessage.logs[0].channel, 'sms_simulated');
+
+    // 2. Fallback mode when WhatsApp fails -> auto-sends SMS
+    await api('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        delivery_mode: 'whatsapp_fallback_sms',
+        messaging_provider: 'twilio', // unconfigured so WhatsApp fails
+        sms_provider: 'simulated',
+      }),
+    });
+
+    const { body: waCustomer } = await api('/api/customers', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Padma Kumari',
+        phone: '9440099887',
+        credit_limit: 500,
+        has_whatsapp: true,
+      }),
+    });
+
+    const remind = await api(`/api/messages/remind/${waCustomer.customer.id}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    assert.equal(remind.status, 201);
+    assert.equal(remind.body.messages.length, 2);
+    assert.equal(remind.body.messages[0].channel, 'whatsapp_twilio');
+    assert.equal(remind.body.messages[0].status, 'failed');
+    assert.equal(remind.body.messages[1].channel, 'sms_simulated');
+    assert.equal(remind.body.messages[1].status, 'simulated');
   });
 });
