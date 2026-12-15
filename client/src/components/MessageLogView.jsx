@@ -1,9 +1,9 @@
-import { ExternalLink, MessageSquare, RefreshCw } from 'lucide-react';
+import { BellRing, ExternalLink, MessageSquare, RefreshCw, Smartphone } from 'lucide-react';
 import { formatDateTime } from '../api.js';
 
 const TRIGGER_LABELS = {
-  limit_reached: 'Limit Reached (Auto)',
-  limit_exceeded: 'Limit Exceeded (Auto)',
+  limit_reached: 'Limit Reached (Daily Auto)',
+  limit_exceeded: 'Limit Exceeded (Daily Auto)',
   manual_reminder: '1-Click Reminder',
   test: 'Test Alert',
 };
@@ -11,11 +11,11 @@ const TRIGGER_LABELS = {
 const CHANNEL_LABELS = {
   whatsapp_simulated: 'WhatsApp (Simulated)',
   whatsapp_twilio: 'WhatsApp (Twilio)',
-  whatsapp_meta: 'WhatsApp (Meta API)',
-  simulated: 'WhatsApp (Simulated)',
+  whatsapp_meta: 'WhatsApp (Meta)',
   sms_simulated: 'SMS (Simulated)',
   sms_twilio: 'SMS (Twilio)',
   sms_fast2sms: 'SMS (Fast2SMS)',
+  simulated: 'WhatsApp (Simulated)',
 };
 
 const STATUS_BADGE = {
@@ -24,30 +24,47 @@ const STATUS_BADGE = {
   failed: 'badge-danger',
 };
 
-export function MessageLogView({ messages, loading, onRefresh }) {
+export function MessageLogView({
+  messages,
+  loading,
+  onRefresh,
+  onRunDailyAlerts,
+  runningDaily,
+}) {
   return (
     <section className="panel">
       <div className="toolbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MessageSquare size={18} />
-          <strong>Auto-Message Log (WhatsApp &amp; SMS)</strong>
+          <strong>Auto-Message &amp; WhatsApp / SMS Log</strong>
         </div>
-        <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
-          <RefreshCw size={14} /> Refresh
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={onRunDailyAlerts}
+            disabled={runningDaily}
+          >
+            <BellRing size={14} />
+            {runningDaily ? 'Sending...' : 'Send Daily Limit Alerts Now (Once/Day)'}
+          </button>
+          <button type="button" className="btn btn-sm btn-outline" onClick={onRefresh}>
+            <RefreshCw size={14} /> Refresh
+          </button>
+        </div>
       </div>
 
       {loading ? (
         <div className="empty-state">Loading message log...</div>
       ) : messages.length === 0 ? (
         <div className="empty-state">
-          No messages logged yet. When a customer reaches or exceeds their credit limit, the
-          WhatsApp &amp; SMS alerts appear here.
+          No messages logged yet. When a customer reaches their credit limit, an automatic
+          WhatsApp + SMS alert (once per day) appears here.
         </div>
       ) : (
         <div>
           {messages.map((msg) => {
-            const isSms = String(msg.channel || '').startsWith('sms');
+            const isSmsChannel = String(msg.channel || '').startsWith('sms');
             return (
               <div key={msg.id} className="msg-card">
                 <div
@@ -62,30 +79,34 @@ export function MessageLogView({ messages, loading, onRefresh }) {
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                     <strong>{msg.customer_name}</strong>
                     <span className="field-hint tabular">{msg.phone}</span>
-                    <span className={`badge ${isSms ? 'badge-ok' : 'badge-muted'}`}>
+                    <span className="badge badge-muted">
                       {CHANNEL_LABELS[msg.channel] || msg.channel}
                     </span>
                     <span className="badge badge-muted">
                       {TRIGGER_LABELS[msg.trigger_type] || msg.trigger_type}
                     </span>
                     <span className={`badge ${STATUS_BADGE[msg.status] || 'badge-muted'}`}>
-                      {msg.status === 'simulated' ? 'Simulated (Log Only)' : msg.status}
+                      {msg.status === 'simulated' ? 'Simulated (Ready)' : msg.status}
                     </span>
                   </div>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                     <span className="field-hint">{formatDateTime(msg.created_at)}</span>
-                    <a
-                      className="btn btn-sm btn-whatsapp"
-                      href={msg.whatsapp_link}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      <ExternalLink size={13} /> WhatsApp
-                    </a>
-                    <a className="btn btn-sm btn-outline" href={msg.sms_link}>
-                      <ExternalLink size={13} /> SMS
-                    </a>
+                    {!isSmsChannel && msg.whatsapp_link && (
+                      <a
+                        className="btn btn-sm btn-whatsapp"
+                        href={msg.whatsapp_link}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink size={13} /> Open WhatsApp
+                      </a>
+                    )}
+                    {msg.sms_link && (
+                      <a className="btn btn-sm btn-outline" href={msg.sms_link}>
+                        <Smartphone size={13} /> Open SMS
+                      </a>
+                    )}
                   </div>
                 </div>
 

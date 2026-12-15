@@ -65,6 +65,12 @@ export function validateCustomerInput(body, options = {}) {
     result.has_whatsapp = 1;
   }
 
+  if (body.has_sms !== undefined) {
+    result.has_sms = body.has_sms ? 1 : 0;
+  } else if (!partial) {
+    result.has_sms = 1;
+  }
+
   return { valid: errors.length === 0, errors, data: result };
 }
 

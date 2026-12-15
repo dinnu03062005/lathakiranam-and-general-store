@@ -3,7 +3,11 @@ import {
   buildWhatsAppLink,
   renderMessageTemplate,
 } from '../utils/format.js';
-import { getShopSettings, sendAndLogMessage } from './messaging.js';
+import {
+  getShopSettings,
+  hasDailyLimitAlertSentToday,
+  sendAndLogMessage,
+} from './messaging.js';
 
 function parseItemsJson(raw) {
   if (!raw) return [];
@@ -24,11 +28,12 @@ function formatTransaction(tx) {
 }
 
 /**
- * Enriches a customer row with computed limit status & quick WhatsApp link.
+ * Enriches a customer row with computed limit status & quick WhatsApp/SMS links.
  * @param {object} customer
  * @param {object} settings
+ * @param {import('node:sqlite').DatabaseSync} [db]
  */
-function enrichCustomer(customer, settings) {
+function enrichCustomer(customer, settings, db) {
   if (!customer) return null;
   const limit = Number(customer.credit_limit) || 0;
   const balance = Number(customer.current_balance) || 0;
@@ -53,12 +58,15 @@ function enrichCustomer(customer, settings) {
     ownerPhone: settings.owner_phone,
   });
 
-  const hasWhatsApp = customer.has_whatsapp === undefined ? true : Boolean(customer.has_whatsapp);
+  const hasWhatsApp = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
+  const hasSms = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
 
   return {
     ...customer,
     auto_alert_enabled: Boolean(customer.auto_alert_enabled),
     has_whatsapp: hasWhatsApp,
+    has_sms: hasSms,
+    alerted_today: db ? hasDailyLimitAlertSentToday(db, customer.id) : false,
     utilization_pct: utilizationPct,
     limit_status: limitStatus,
     remaining_credit: Math.max(0, Math.round((limit - balance) * 100) / 100),
@@ -86,7 +94,7 @@ export function listCustomersWithSummary(db, filters = {}) {
     )
     .all();
 
-  const enrichedAll = allRows.map((row) => enrichCustomer(row, settings));
+  const enrichedAll = allRows.map((row) => enrichCustomer(row, settings, db));
 
   const search = (filters.search || '').trim().toLowerCase();
   const statusFilter = filters.status || 'all';
@@ -176,7 +184,7 @@ export function getCustomerDetail(db, customerId) {
     }));
 
   return {
-    customer: enrichCustomer(row, settings),
+    customer: enrichCustomer(row, settings, db),
     transactions,
     messages,
   };
@@ -190,8 +198,8 @@ export function getCustomerDetail(db, customerId) {
 export function createCustomer(db, data) {
   const settings = getShopSettings(db);
   const stmt = db.prepare(`
-    INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, has_whatsapp, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, has_whatsapp, has_sms, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const info = stmt.run(
     data.name,
@@ -200,13 +208,14 @@ export function createCustomer(db, data) {
     data.credit_limit,
     data.auto_alert_enabled ?? 1,
     data.has_whatsapp ?? 1,
+    data.has_sms ?? 1,
     data.notes || ''
   );
 
   const created = db
     .prepare('SELECT * FROM customers WHERE id = ?')
     .get(info.lastInsertRowid);
-  return enrichCustomer(created, settings);
+  return enrichCustomer(created, settings, db);
 }
 
 /**
@@ -226,13 +235,14 @@ export function updateCustomer(db, customerId, updates) {
     credit_limit: updates.credit_limit ?? existing.credit_limit,
     auto_alert_enabled: updates.auto_alert_enabled ?? existing.auto_alert_enabled,
     has_whatsapp: updates.has_whatsapp ?? existing.has_whatsapp,
+    has_sms: updates.has_sms ?? existing.has_sms,
     notes: updates.notes ?? existing.notes,
   };
 
   db.prepare(`
     UPDATE customers
     SET name = ?, phone = ?, area = ?, credit_limit = ?, auto_alert_enabled = ?,
-        has_whatsapp = ?, notes = ?, updated_at = datetime('now')
+        has_whatsapp = ?, has_sms = ?, notes = ?, updated_at = datetime('now')
     WHERE id = ?
   `).run(
     next.name,
@@ -241,13 +251,14 @@ export function updateCustomer(db, customerId, updates) {
     next.credit_limit,
     next.auto_alert_enabled,
     next.has_whatsapp,
+    next.has_sms,
     next.notes,
     customerId
   );
 
   const settings = getShopSettings(db);
   const updated = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
-  return enrichCustomer(updated, settings);
+  return enrichCustomer(updated, settings, db);
 }
 
 /**
@@ -346,14 +357,8 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
   const limit = Number(updatedCustomer.credit_limit);
 
   if (txInput.type === 'credit' && Boolean(updatedCustomer.auto_alert_enabled)) {
-    const crossedLimit = prevBalance < limit && newBalance >= limit;
-    const zeroLimitCredit = limit === 0 && newBalance > 0 && prevBalance === 0;
-    const alreadyOverAndIncreased =
-      prevBalance >= limit &&
-      newBalance > prevBalance &&
-      Boolean(settings.alert_on_subsequent_credit);
-
-    if (crossedLimit || zeroLimitCredit || alreadyOverAndIncreased) {
+    const reachedOrExceeded = newBalance >= limit && newBalance > 0;
+    if (reachedOrExceeded && !hasDailyLimitAlertSentToday(db, customerId)) {
       const triggerType = newBalance > limit ? 'limit_exceeded' : 'limit_reached';
       autoMessage = await sendAndLogMessage(db, {
         customer: updatedCustomer,
@@ -364,7 +369,7 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
   }
 
   return {
-    customer: enrichCustomer(updatedCustomer, settings),
+    customer: enrichCustomer(updatedCustomer, settings, db),
     transaction,
     autoMessage,
   };

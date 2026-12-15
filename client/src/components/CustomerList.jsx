@@ -99,6 +99,9 @@ export function CustomerList({
                     {!customer.auto_alert_enabled && (
                       <span className="badge badge-muted">Auto-alert off</span>
                     )}
+                    {customer.alerted_today && (
+                      <span className="badge badge-ok">Alerted Today</span>
+                    )}
                     {!customer.has_whatsapp && (
                       <span className="badge badge-muted">SMS Only</span>
                     )}
@@ -160,11 +163,15 @@ export function CustomerList({
                     title={
                       customer.has_whatsapp
                         ? 'Send WhatsApp + SMS alert in 1 click'
-                        : 'Send SMS alert in 1 click'
+                        : 'Send SMS alert in 1 click (no WhatsApp)'
                     }
                   >
                     <MessageCircle size={14} />
-                    {customer.has_whatsapp ? 'WhatsApp + SMS' : 'Send SMS'}
+                    {customer.has_whatsapp && customer.has_sms
+                      ? 'Send WA + SMS'
+                      : customer.has_whatsapp
+                        ? 'Send WhatsApp'
+                        : 'Send SMS'}
                   </button>
                 </div>
               </div>

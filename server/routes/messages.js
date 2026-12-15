@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { sendAndLogMessage } from '../services/messaging.js';
+import { runDailyLimitAlerts, sendAndLogMessage } from '../services/messaging.js';
 import { buildSmsLink, buildWhatsAppLink } from '../utils/format.js';
 
 export function createMessagesRouter(db, options = {}) {
@@ -42,7 +42,16 @@ export function createMessagesRouter(db, options = {}) {
         fetchImpl: options.fetchImpl,
       });
 
-      res.status(201).json({ message, messages: message.logs || [message] });
+      res.status(201).json({ message });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/run-daily', async (_req, res, next) => {
+    try {
+      const summary = await runDailyLimitAlerts(db, options.fetchImpl);
+      res.json(summary);
     } catch (err) {
       next(err);
     }

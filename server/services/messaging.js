@@ -13,52 +13,47 @@ export function getShopSettings(db) {
 }
 
 /**
- * Checks whether WhatsApp and SMS provider env vars are configured.
+ * Checks provider credential readiness for both WhatsApp and SMS channels.
  */
 export function getProviderReadiness() {
   return {
-    whatsapp: {
-      simulated: { configured: true, label: 'Simulated Log (Demo / Offline)' },
-      twilio: {
-        configured: Boolean(
-          process.env.TWILIO_ACCOUNT_SID &&
-            process.env.TWILIO_AUTH_TOKEN &&
-            process.env.TWILIO_WHATSAPP_FROM
-        ),
-        label: 'Twilio WhatsApp API',
-        requiredEnv: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM'],
-      },
-      meta_cloud: {
-        configured: Boolean(
-          process.env.META_WA_PHONE_NUMBER_ID && process.env.META_WA_ACCESS_TOKEN
-        ),
-        label: 'Meta WhatsApp Business Cloud API',
-        requiredEnv: ['META_WA_PHONE_NUMBER_ID', 'META_WA_ACCESS_TOKEN'],
-      },
+    simulated: { configured: true, label: 'Simulated Log (Demo / 1-Click Links)' },
+    twilio: {
+      configured: Boolean(
+        process.env.TWILIO_ACCOUNT_SID &&
+          process.env.TWILIO_AUTH_TOKEN &&
+          process.env.TWILIO_WHATSAPP_FROM
+      ),
+      label: 'Twilio WhatsApp API',
+      requiredEnv: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_WHATSAPP_FROM'],
+    },
+    meta_cloud: {
+      configured: Boolean(
+        process.env.META_WA_PHONE_NUMBER_ID && process.env.META_WA_ACCESS_TOKEN
+      ),
+      label: 'Meta WhatsApp Business Cloud API',
+      requiredEnv: ['META_WA_PHONE_NUMBER_ID', 'META_WA_ACCESS_TOKEN'],
     },
     sms: {
-      simulated: { configured: true, label: 'Simulated SMS Log (Demo / Offline)' },
-      twilio_sms: {
+      simulated: { configured: true, label: 'Simulated SMS Log (1-Click SMS Link)' },
+      twilio: {
         configured: Boolean(
           process.env.TWILIO_ACCOUNT_SID &&
             process.env.TWILIO_AUTH_TOKEN &&
             process.env.TWILIO_SMS_FROM
         ),
-        label: 'Twilio SMS API',
+        label: 'Twilio Programmable SMS',
         requiredEnv: ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_SMS_FROM'],
       },
       fast2sms: {
         configured: Boolean(process.env.FAST2SMS_API_KEY),
-        label: 'Fast2SMS (India)',
+        label: 'Fast2SMS (India SMS)',
         requiredEnv: ['FAST2SMS_API_KEY'],
       },
     },
   };
 }
 
-/**
- * Dispatches a WhatsApp message via the configured WhatsApp provider.
- */
 async function dispatchWhatsApp(provider, toPhone, messageText, fetchImpl = fetch) {
   if (provider === 'twilio') {
     const sid = process.env.TWILIO_ACCOUNT_SID;
@@ -70,7 +65,7 @@ async function dispatchWhatsApp(provider, toPhone, messageText, fetchImpl = fetc
         channel: 'whatsapp_twilio',
         providerMessageId: null,
         errorMessage:
-          'Twilio WhatsApp credentials missing (set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM).',
+          'Twilio WhatsApp credentials missing (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM).',
       };
     }
 
@@ -101,7 +96,7 @@ async function dispatchWhatsApp(provider, toPhone, messageText, fetchImpl = fetc
         status: 'failed',
         channel: 'whatsapp_twilio',
         providerMessageId: null,
-        errorMessage: json.message || `Twilio WhatsApp API error (${resp.status})`,
+        errorMessage: json.message || `Twilio WhatsApp error (${resp.status})`,
       };
     }
 
@@ -123,7 +118,7 @@ async function dispatchWhatsApp(provider, toPhone, messageText, fetchImpl = fetc
         channel: 'whatsapp_meta',
         providerMessageId: null,
         errorMessage:
-          'Meta WhatsApp credentials missing (set META_WA_PHONE_NUMBER_ID and META_WA_ACCESS_TOKEN).',
+          'Meta WhatsApp credentials missing (META_WA_PHONE_NUMBER_ID, META_WA_ACCESS_TOKEN).',
       };
     }
 
@@ -170,11 +165,8 @@ async function dispatchWhatsApp(provider, toPhone, messageText, fetchImpl = fetc
   };
 }
 
-/**
- * Dispatches an SMS message via the configured SMS provider.
- */
 async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch) {
-  if (smsProvider === 'twilio_sms') {
+  if (smsProvider === 'twilio') {
     const sid = process.env.TWILIO_ACCOUNT_SID;
     const token = process.env.TWILIO_AUTH_TOKEN;
     const from = process.env.TWILIO_SMS_FROM;
@@ -184,7 +176,7 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
         channel: 'sms_twilio',
         providerMessageId: null,
         errorMessage:
-          'Twilio SMS credentials missing (set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM).',
+          'Twilio SMS credentials missing (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM).',
       };
     }
 
@@ -205,17 +197,15 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
         body,
       }
     );
-
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok) {
       return {
         status: 'failed',
         channel: 'sms_twilio',
         providerMessageId: null,
-        errorMessage: json.message || `Twilio SMS API error (${resp.status})`,
+        errorMessage: json.message || `Twilio SMS error (${resp.status})`,
       };
     }
-
     return {
       status: 'sent',
       channel: 'sms_twilio',
@@ -231,11 +221,10 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
         status: 'failed',
         channel: 'sms_fast2sms',
         providerMessageId: null,
-        errorMessage: 'Fast2SMS API key missing (set FAST2SMS_API_KEY).',
+        errorMessage: 'Fast2SMS API key missing (FAST2SMS_API_KEY).',
       };
     }
-
-    const localDigits = toPhone.replace(/\D/g, '').slice(-10);
+    const digits = toPhone.replace(/\D/g, '').slice(-10);
     const resp = await fetchImpl('https://www.fast2sms.com/dev/bulkV2', {
       method: 'POST',
       headers: {
@@ -245,23 +234,19 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
       body: JSON.stringify({
         route: 'q',
         message: messageText,
-        flash: 0,
-        numbers: localDigits,
+        language: 'unicode',
+        numbers: digits,
       }),
     });
-
     const json = await resp.json().catch(() => ({}));
     if (!resp.ok || json.return === false) {
       return {
         status: 'failed',
         channel: 'sms_fast2sms',
         providerMessageId: null,
-        errorMessage:
-          (Array.isArray(json.message) ? json.message.join(', ') : json.message) ||
-          `Fast2SMS API error (${resp.status})`,
+        errorMessage: json.message || `Fast2SMS error (${resp.status})`,
       };
     }
-
     return {
       status: 'sent',
       channel: 'sms_fast2sms',
@@ -278,7 +263,7 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
   };
 }
 
-function insertMessageLog(db, { customer, triggerType, messageText, result }) {
+function insertMessageLog(db, { customer, triggerType, result, messageText }) {
   const info = db
     .prepare(
       `INSERT INTO message_logs (
@@ -310,14 +295,32 @@ function insertMessageLog(db, { customer, triggerType, messageText, result }) {
 }
 
 /**
- * Formats, sends via WhatsApp + SMS according to delivery_mode and customer.has_whatsapp,
- * and logs each channel attempt.
- *
- * Modes:
- * - "both": Send BOTH WhatsApp and SMS if customer has WhatsApp; if WhatsApp is missing/fails, SMS still sends.
- * - "whatsapp_fallback_sms": Send WhatsApp first; if customer has no WhatsApp or WhatsApp fails, auto-send SMS.
- * - "whatsapp_only": Send WhatsApp if customer has WhatsApp; otherwise auto-fallback to SMS.
- * - "sms_only": Send SMS only.
+ * Checks whether an automatic limit alert was already logged today for this customer.
+ * Enforces the once-per-day rule for limit-reached alerts.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} customerId
+ */
+export function hasDailyLimitAlertSentToday(db, customerId) {
+  const row = db
+    .prepare(
+      `SELECT 1 AS sent
+       FROM message_logs
+       WHERE customer_id = ?
+         AND trigger_type IN ('limit_reached', 'limit_exceeded')
+         AND date(created_at, 'localtime') = date('now', 'localtime')
+       LIMIT 1`
+    )
+    .get(customerId);
+  return Boolean(row);
+}
+
+/**
+ * Sends and logs credit alerts across WhatsApp and/or SMS:
+ * - If customer has WhatsApp & SMS: sends BOTH.
+ * - If customer does NOT have WhatsApp: sends SMS automatically.
+ * - If WhatsApp delivery fails on a live API: auto-falls back to SMS.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {object} params
  */
 export async function sendAndLogMessage(
   db,
@@ -335,16 +338,16 @@ export async function sendAndLogMessage(
           ownerPhone: settings.owner_phone,
         });
 
+  const waEnabled = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
+  const smsEnabled = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
+
   const waProvider = settings.messaging_provider || 'simulated';
   const smsProvider = settings.sms_provider || 'simulated';
-  const deliveryMode = settings.delivery_mode || 'both';
-  const hasWhatsApp = customer.has_whatsapp === undefined ? true : Boolean(customer.has_whatsapp);
 
   const logs = [];
   let waFailed = false;
 
-  const shouldTryWhatsApp = hasWhatsApp && deliveryMode !== 'sms_only';
-  if (shouldTryWhatsApp) {
+  if (waEnabled) {
     let waResult;
     try {
       waResult = await dispatchWhatsApp(waProvider, customer.phone, messageText, fetchImpl);
@@ -356,18 +359,12 @@ export async function sendAndLogMessage(
         errorMessage: err instanceof Error ? err.message : 'Network error sending WhatsApp',
       };
     }
-    waFailed = waResult.status === 'failed';
-    logs.push(insertMessageLog(db, { customer, triggerType, messageText, result: waResult }));
+    if (waResult.status === 'failed') waFailed = true;
+    logs.push(insertMessageLog(db, { customer, triggerType, result: waResult, messageText }));
   }
 
-  const shouldSendSms =
-    deliveryMode === 'both' ||
-    deliveryMode === 'sms_only' ||
-    !hasWhatsApp ||
-    (deliveryMode === 'whatsapp_fallback_sms' && waFailed) ||
-    (deliveryMode === 'whatsapp_only' && waFailed);
-
-  if (shouldSendSms) {
+  // Send SMS if customer has SMS enabled, OR has no WhatsApp, OR WhatsApp failed
+  if (smsEnabled || !waEnabled || waFailed) {
     let smsResult;
     try {
       smsResult = await dispatchSms(smsProvider, customer.phone, messageText, fetchImpl);
@@ -379,14 +376,56 @@ export async function sendAndLogMessage(
         errorMessage: err instanceof Error ? err.message : 'Network error sending SMS',
       };
     }
-    logs.push(insertMessageLog(db, { customer, triggerType, messageText, result: smsResult }));
+    logs.push(insertMessageLog(db, { customer, triggerType, result: smsResult, messageText }));
   }
 
-  const primary = logs.find((l) => l.status !== 'failed') || logs[0];
+  const primary = logs[0];
   return {
     ...primary,
     logs,
-    whatsapp_link: hasWhatsApp ? buildWhatsAppLink(customer.phone, messageText) : null,
+    channels_sent: logs.map((l) => l.channel),
+    whatsapp_link: waEnabled ? buildWhatsAppLink(customer.phone, messageText) : null,
     sms_link: buildSmsLink(customer.phone, messageText),
+  };
+}
+
+/**
+ * Runs the daily once-per-day limit alert sweep across all customers who are
+ * currently at or over their credit limit and have not received today's alert yet.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {typeof fetch} [fetchImpl]
+ */
+export async function runDailyLimitAlerts(db, fetchImpl) {
+  const candidates = db
+    .prepare(
+      `SELECT *
+       FROM customers
+       WHERE auto_alert_enabled = 1
+         AND current_balance >= credit_limit
+         AND current_balance > 0`
+    )
+    .all();
+
+  const results = [];
+  for (const customer of candidates) {
+    if (hasDailyLimitAlertSentToday(db, customer.id)) {
+      continue;
+    }
+    const triggerType =
+      Number(customer.current_balance) > Number(customer.credit_limit)
+        ? 'limit_exceeded'
+        : 'limit_reached';
+    const sent = await sendAndLogMessage(db, {
+      customer,
+      triggerType,
+      fetchImpl,
+    });
+    results.push({ customer_id: customer.id, customer_name: customer.name, message: sent });
+  }
+
+  return {
+    checked: candidates.length,
+    sent_count: results.length,
+    results,
   };
 }

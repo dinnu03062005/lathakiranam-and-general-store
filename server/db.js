@@ -49,6 +49,7 @@ export function initDatabase(dbPath) {
       current_balance REAL NOT NULL DEFAULT 0 CHECK (current_balance >= 0),
       auto_alert_enabled INTEGER NOT NULL DEFAULT 1,
       has_whatsapp INTEGER NOT NULL DEFAULT 1,
+      has_sms INTEGER NOT NULL DEFAULT 1,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -96,9 +97,9 @@ export function initDatabase(dbPath) {
       currency TEXT NOT NULL DEFAULT 'INR',
       messaging_provider TEXT NOT NULL DEFAULT 'simulated',
       sms_provider TEXT NOT NULL DEFAULT 'simulated',
-      delivery_mode TEXT NOT NULL DEFAULT 'both',
       message_language TEXT NOT NULL DEFAULT 'bilingual',
       alert_on_subsequent_credit INTEGER NOT NULL DEFAULT 1,
+      daily_auto_reminder INTEGER NOT NULL DEFAULT 1,
       message_template TEXT NOT NULL DEFAULT '${DEFAULT_TEMPLATE.replace(/'/g, "''")}',
       pin_hash TEXT NOT NULL DEFAULT '',
       session_secret TEXT NOT NULL DEFAULT '',
@@ -110,6 +111,9 @@ export function initDatabase(dbPath) {
   if (!customerColumns.some((col) => col.name === 'has_whatsapp')) {
     db.exec(`ALTER TABLE customers ADD COLUMN has_whatsapp INTEGER NOT NULL DEFAULT 1;`);
   }
+  if (!customerColumns.some((col) => col.name === 'has_sms')) {
+    db.exec(`ALTER TABLE customers ADD COLUMN has_sms INTEGER NOT NULL DEFAULT 1;`);
+  }
 
   const txColumns = db.prepare('PRAGMA table_info(transactions)').all();
   if (!txColumns.some((col) => col.name === 'items_json')) {
@@ -117,19 +121,19 @@ export function initDatabase(dbPath) {
   }
 
   const settingsColumns = db.prepare('PRAGMA table_info(shop_settings)').all();
+  if (!settingsColumns.some((col) => col.name === 'message_language')) {
+    db.exec(
+      `ALTER TABLE shop_settings ADD COLUMN message_language TEXT NOT NULL DEFAULT 'bilingual';`
+    );
+  }
   if (!settingsColumns.some((col) => col.name === 'sms_provider')) {
     db.exec(
       `ALTER TABLE shop_settings ADD COLUMN sms_provider TEXT NOT NULL DEFAULT 'simulated';`
     );
   }
-  if (!settingsColumns.some((col) => col.name === 'delivery_mode')) {
+  if (!settingsColumns.some((col) => col.name === 'daily_auto_reminder')) {
     db.exec(
-      `ALTER TABLE shop_settings ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT 'both';`
-    );
-  }
-  if (!settingsColumns.some((col) => col.name === 'message_language')) {
-    db.exec(
-      `ALTER TABLE shop_settings ADD COLUMN message_language TEXT NOT NULL DEFAULT 'bilingual';`
+      `ALTER TABLE shop_settings ADD COLUMN daily_auto_reminder INTEGER NOT NULL DEFAULT 1;`
     );
   }
   if (!settingsColumns.some((col) => col.name === 'pin_hash')) {

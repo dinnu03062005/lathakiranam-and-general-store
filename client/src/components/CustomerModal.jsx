@@ -17,6 +17,9 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
   const [hasWhatsApp, setHasWhatsApp] = useState(
     initialCustomer?.has_whatsapp !== undefined ? Boolean(initialCustomer.has_whatsapp) : true
   );
+  const [hasSms, setHasSms] = useState(
+    initialCustomer?.has_sms !== undefined ? Boolean(initialCustomer.has_sms) : true
+  );
   const [notes, setNotes] = useState(initialCustomer?.notes || '');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -33,6 +36,7 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
         credit_limit: Number(creditLimit),
         auto_alert_enabled: autoAlert,
         has_whatsapp: hasWhatsApp,
+        has_sms: hasSms,
         notes: notes.trim(),
       });
       onClose();
@@ -137,25 +141,40 @@ export function CustomerModal({ initialCustomer, onClose, onSave }) {
             <label className="checkbox-row">
               <input
                 type="checkbox"
-                checked={hasWhatsApp}
-                onChange={(e) => setHasWhatsApp(e.target.checked)}
-              />
-              <span>
-                <strong>Customer uses WhatsApp</strong> (if unchecked, alerts automatically go via
-                SMS only)
-              </span>
-            </label>
-
-            <label className="checkbox-row">
-              <input
-                type="checkbox"
                 checked={autoAlert}
                 onChange={(e) => setAutoAlert(e.target.checked)}
               />
               <span>
-                <strong>Enable auto-message</strong> when balance reaches or exceeds credit limit
+                <strong>Enable auto-message (once daily)</strong> when balance reaches or exceeds
+                credit limit
               </span>
             </label>
+
+            <div className="form-grid-2">
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={hasWhatsApp}
+                  onChange={(e) => setHasWhatsApp(e.target.checked)}
+                />
+                <span>
+                  <strong>Has WhatsApp</strong>
+                  <div className="field-hint">If unchecked, SMS sends automatically</div>
+                </span>
+              </label>
+
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={hasSms}
+                  onChange={(e) => setHasSms(e.target.checked)}
+                />
+                <span>
+                  <strong>Send SMS too</strong>
+                  <div className="field-hint">Both WhatsApp &amp; SMS go in 1 click</div>
+                </span>
+              </label>
+            </div>
           </div>
 
           <div className="modal-footer">

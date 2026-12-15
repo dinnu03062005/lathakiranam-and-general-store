@@ -4,13 +4,7 @@ import { getProviderReadiness, getShopSettings } from '../services/messaging.js'
 import { normalizePhone } from '../utils/format.js';
 
 const ALLOWED_PROVIDERS = new Set(['simulated', 'twilio', 'meta_cloud']);
-const ALLOWED_SMS_PROVIDERS = new Set(['simulated', 'twilio_sms', 'fast2sms']);
-const ALLOWED_DELIVERY_MODES = new Set([
-  'both',
-  'whatsapp_fallback_sms',
-  'whatsapp_only',
-  'sms_only',
-]);
+const ALLOWED_SMS_PROVIDERS = new Set(['simulated', 'twilio', 'fast2sms']);
 const ALLOWED_LANGUAGES = new Set(['bilingual', 'english', 'telugu']);
 
 function sanitizeSettings(row) {
@@ -19,6 +13,8 @@ function sanitizeSettings(row) {
   return {
     ...safe,
     alert_on_subsequent_credit: Boolean(safe.alert_on_subsequent_credit),
+    daily_auto_reminder:
+      safe.daily_auto_reminder !== undefined ? Boolean(safe.daily_auto_reminder) : true,
   };
 }
 
@@ -81,14 +77,6 @@ export function createSettingsRouter(db) {
       return res.status(400).json({ error: 'Invalid SMS provider.' });
     }
 
-    const deliveryMode =
-      body.delivery_mode !== undefined
-        ? String(body.delivery_mode)
-        : current.delivery_mode || 'both';
-    if (!ALLOWED_DELIVERY_MODES.has(deliveryMode)) {
-      return res.status(400).json({ error: 'Invalid delivery mode.' });
-    }
-
     const messageLanguage =
       body.message_language !== undefined
         ? String(body.message_language)
@@ -103,6 +91,13 @@ export function createSettingsRouter(db) {
           ? 1
           : 0
         : current.alert_on_subsequent_credit;
+
+    const dailyAutoReminder =
+      body.daily_auto_reminder !== undefined
+        ? body.daily_auto_reminder
+          ? 1
+          : 0
+        : current.daily_auto_reminder ?? 1;
 
     const messageTemplate =
       body.message_template !== undefined
@@ -119,9 +114,9 @@ export function createSettingsRouter(db) {
           owner_phone = ?,
           messaging_provider = ?,
           sms_provider = ?,
-          delivery_mode = ?,
           message_language = ?,
           alert_on_subsequent_credit = ?,
+          daily_auto_reminder = ?,
           message_template = ?,
           updated_at = datetime('now')
       WHERE id = 1
@@ -131,9 +126,9 @@ export function createSettingsRouter(db) {
       ownerPhone,
       messagingProvider,
       smsProvider,
-      deliveryMode,
       messageLanguage,
       alertOnSubsequent,
+      dailyAutoReminder,
       messageTemplate
     );
 

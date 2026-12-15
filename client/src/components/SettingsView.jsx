@@ -12,12 +12,14 @@ export function SettingsView({ settingsData, onSave }) {
   const [ownerPhone, setOwnerPhone] = useState(settings?.owner_phone || '');
   const [provider, setProvider] = useState(settings?.messaging_provider || 'simulated');
   const [smsProvider, setSmsProvider] = useState(settings?.sms_provider || 'simulated');
-  const [deliveryMode, setDeliveryMode] = useState(settings?.delivery_mode || 'both');
   const [messageLanguage, setMessageLanguage] = useState(
     settings?.message_language || 'bilingual'
   );
   const [alertSubsequent, setAlertSubsequent] = useState(
     Boolean(settings?.alert_on_subsequent_credit)
+  );
+  const [dailyAutoReminder, setDailyAutoReminder] = useState(
+    settings?.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
   );
   const [template, setTemplate] = useState(settings?.message_template || '');
   const [saving, setSaving] = useState(false);
@@ -37,9 +39,11 @@ export function SettingsView({ settingsData, onSave }) {
     setOwnerPhone(settings.owner_phone || '');
     setProvider(settings.messaging_provider || 'simulated');
     setSmsProvider(settings.sms_provider || 'simulated');
-    setDeliveryMode(settings.delivery_mode || 'both');
     setMessageLanguage(settings.message_language || 'bilingual');
     setAlertSubsequent(Boolean(settings.alert_on_subsequent_credit));
+    setDailyAutoReminder(
+      settings.daily_auto_reminder !== undefined ? Boolean(settings.daily_auto_reminder) : true
+    );
     setTemplate(settings.message_template || '');
   }, [settings]);
 
@@ -76,9 +80,9 @@ export function SettingsView({ settingsData, onSave }) {
         owner_phone: ownerPhone.trim(),
         messaging_provider: provider,
         sms_provider: smsProvider,
-        delivery_mode: deliveryMode,
         message_language: messageLanguage,
         alert_on_subsequent_credit: alertSubsequent,
+        daily_auto_reminder: dailyAutoReminder,
         message_template: template.trim(),
       });
       setSavedNotice(true);
@@ -149,48 +153,23 @@ export function SettingsView({ settingsData, onSave }) {
           </div>
         </div>
 
-        <div className="form-grid-2">
-          <div className="field">
-            <label className="field-label" htmlFor="set-phone">
-              Shop Contact Number (Optional)
-            </label>
-            <input
-              id="set-phone"
-              className="input"
-              placeholder="e.g., 9876543210"
-              value={ownerPhone}
-              onChange={(e) => setOwnerPhone(e.target.value)}
-            />
-          </div>
-
-          <div className="field">
-            <label className="field-label" htmlFor="set-delivery-mode">
-              WhatsApp &amp; SMS Rule
-            </label>
-            <select
-              id="set-delivery-mode"
-              className="select"
-              value={deliveryMode}
-              onChange={(e) => setDeliveryMode(e.target.value)}
-            >
-              <option value="both">
-                Send Both WhatsApp + SMS (Auto-SMS if no WhatsApp)
-              </option>
-              <option value="whatsapp_fallback_sms">
-                WhatsApp First, Auto-SMS if WhatsApp Fails / Missing
-              </option>
-              <option value="whatsapp_only">
-                WhatsApp Only (Auto-SMS if customer has no WhatsApp)
-              </option>
-              <option value="sms_only">SMS Only</option>
-            </select>
-          </div>
+        <div className="field">
+          <label className="field-label" htmlFor="set-phone">
+            Shop Contact Number (Optional)
+          </label>
+          <input
+            id="set-phone"
+            className="input"
+            placeholder="e.g., 9876543210"
+            value={ownerPhone}
+            onChange={(e) => setOwnerPhone(e.target.value)}
+          />
         </div>
 
         <div className="form-grid-2">
           <div className="field">
             <label className="field-label" htmlFor="set-provider">
-              WhatsApp Provider
+              WhatsApp Delivery Mode
             </label>
             <select
               id="set-provider"
@@ -198,17 +177,17 @@ export function SettingsView({ settingsData, onSave }) {
               value={provider}
               onChange={(e) => setProvider(e.target.value)}
             >
-              <option value="simulated">Simulated WhatsApp Log (Default)</option>
+              <option value="simulated">Simulated Log + 1-Click WhatsApp Link (Default)</option>
               <option value="twilio">Twilio WhatsApp API</option>
               <option value="meta_cloud">Meta WhatsApp Business Cloud API</option>
             </select>
-            {providers.whatsapp?.[provider] && (
+            {providers[provider] && (
               <span className="field-hint">
                 Status:{' '}
                 <strong>
-                  {providers.whatsapp[provider].configured
+                  {providers[provider].configured
                     ? 'Ready'
-                    : `Needs env vars: ${(providers.whatsapp[provider].requiredEnv || []).join(', ')}`}
+                    : `Needs env vars: ${(providers[provider].requiredEnv || []).join(', ')}`}
                 </strong>
               </span>
             )}
@@ -216,7 +195,7 @@ export function SettingsView({ settingsData, onSave }) {
 
           <div className="field">
             <label className="field-label" htmlFor="set-sms-provider">
-              SMS Provider
+              SMS Delivery Mode (Auto-Fallback &amp; Dual Send)
             </label>
             <select
               id="set-sms-provider"
@@ -224,9 +203,9 @@ export function SettingsView({ settingsData, onSave }) {
               value={smsProvider}
               onChange={(e) => setSmsProvider(e.target.value)}
             >
-              <option value="simulated">Simulated SMS Log (Default)</option>
-              <option value="fast2sms">Fast2SMS API (India)</option>
-              <option value="twilio_sms">Twilio SMS API</option>
+              <option value="simulated">Simulated Log + 1-Click SMS Link (Default)</option>
+              <option value="twilio">Twilio Programmable SMS</option>
+              <option value="fast2sms">Fast2SMS (India SMS API)</option>
             </select>
             {providers.sms?.[smsProvider] && (
               <span className="field-hint">
@@ -244,11 +223,12 @@ export function SettingsView({ settingsData, onSave }) {
         <label className="checkbox-row">
           <input
             type="checkbox"
-            checked={alertSubsequent}
-            onChange={(e) => setAlertSubsequent(e.target.checked)}
+            checked={dailyAutoReminder}
+            onChange={(e) => setDailyAutoReminder(e.target.checked)}
           />
           <span>
-            Also send an auto-message whenever more credit is added while already above the limit
+            <strong>Send automatic limit alerts once per day</strong> to customers who reach or
+            remain over their credit limit (WhatsApp + SMS, or SMS automatically if no WhatsApp)
           </span>
         </label>
 

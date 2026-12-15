@@ -61,15 +61,15 @@ export function buildWhatsAppLink(phone, messageText) {
 }
 
 /**
- * Builds an sms: deep link for one-click SMS from mobile browsers.
+ * Builds an sms: deep link for one-click SMS sending from mobile/desktop browsers.
  * @param {string} phone - E.164 phone number (e.g. +919876543210)
  * @param {string} messageText
  * @returns {string}
  */
 export function buildSmsLink(phone, messageText) {
-  const cleanPhone = String(phone || '').replace(/[^\d+]/g, '');
+  const cleaned = String(phone || '').trim();
   const encoded = encodeURIComponent(messageText || '');
-  return `sms:${cleanPhone}?body=${encoded}`;
+  return `sms:${cleaned}?body=${encoded}`;
 }
 
 /**

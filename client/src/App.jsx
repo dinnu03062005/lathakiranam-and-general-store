@@ -57,6 +57,8 @@ export default function App() {
   const [detailCustomerId, setDetailCustomerId] = useState(null);
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
+  const [runningDaily, setRunningDaily] = useState(false);
+
   const [toast, setToast] = useState(null);
   const [errorBanner, setErrorBanner] = useState('');
 
@@ -151,13 +153,8 @@ export default function App() {
     setDetailCustomerId(null);
   }
 
-  function showToast(title, body, links = {}) {
-    setToast({
-      title,
-      body,
-      whatsappLink: links.whatsappLink || null,
-      smsLink: links.smsLink || null,
-    });
+  function showToast(title, body, whatsappLink, smsLink) {
+    setToast({ title, body, whatsappLink, smsLink });
   }
 
   async function handleSaveCustomer(payload) {
@@ -188,19 +185,12 @@ export default function App() {
     setDetailRefreshKey((k) => k + 1);
 
     if (result.autoMessage) {
-      const channelText =
-        (result.autoMessage.logs || []).length > 1
-          ? 'WhatsApp + SMS'
-          : String(result.autoMessage.channel || '').startsWith('sms')
-            ? 'SMS (No WhatsApp)'
-            : 'WhatsApp';
+      const channels = (result.autoMessage.channels_sent || []).join(' + ');
       showToast(
-        `Auto-Alert Sent (${channelText}) — ${result.customer.name}`,
+        `Daily Auto-Alert (${channels || 'sent'}) for ${result.customer.name}!`,
         result.autoMessage.message_text,
-        {
-          whatsappLink: result.autoMessage.whatsapp_link,
-          smsLink: result.autoMessage.sms_link,
-        }
+        result.autoMessage.whatsapp_link,
+        result.autoMessage.sms_link
       );
     } else {
       showToast(
@@ -212,22 +202,38 @@ export default function App() {
 
   async function handleSendReminder(customer) {
     try {
-      const { message, messages: sentLogs } = await api.sendManualReminder(customer.id);
+      const { message } = await api.sendManualReminder(customer.id);
       await loadMessages();
       await loadCustomers();
       setDetailRefreshKey((k) => k + 1);
-      const channelText =
-        (sentLogs || []).length > 1
-          ? 'WhatsApp + SMS'
-          : String(message.channel || '').startsWith('sms')
-            ? 'SMS (No WhatsApp)'
-            : 'WhatsApp';
-      showToast(`Alert Logged (${channelText}) — ${customer.name}`, message.message_text, {
-        whatsappLink: message.whatsapp_link,
-        smsLink: message.sms_link,
-      });
+      const channels = (message.channels_sent || []).join(' + ');
+      showToast(
+        `Alert sent (${channels || 'logged'}) for ${customer.name}`,
+        message.message_text,
+        message.whatsapp_link,
+        message.sms_link
+      );
     } catch (err) {
       setErrorBanner(err.message || 'Could not send reminder.');
+    }
+  }
+
+  async function handleRunDailyAlerts() {
+    setRunningDaily(true);
+    try {
+      const res = await api.runDailyAlerts();
+      await loadMessages();
+      await loadCustomers();
+      showToast(
+        'Daily Limit Alerts Checked',
+        res.sent_count > 0
+          ? `Sent today's 1 daily alert to ${res.sent_count} over-limit customer(s).`
+          : 'All over-limit customers already received their daily alert today.'
+      );
+    } catch (err) {
+      setErrorBanner(err.message || 'Could not run daily limit alerts.');
+    } finally {
+      setRunningDaily(false);
     }
   }
 
@@ -397,6 +403,8 @@ export default function App() {
             messages={messages}
             loading={loadingMessages}
             onRefresh={loadMessages}
+            onRunDailyAlerts={handleRunDailyAlerts}
+            runningDaily={runningDaily}
           />
         )}
 
@@ -468,7 +476,7 @@ export default function App() {
               )}
               {toast.smsLink && (
                 <a className="btn btn-sm btn-light" href={toast.smsLink}>
-                  <ExternalLink size={13} /> Open SMS App
+                  <ExternalLink size={13} /> Send SMS
                 </a>
               )}
             </div>

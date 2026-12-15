@@ -112,6 +112,13 @@ export const api = {
     });
   },
 
+  runDailyAlerts() {
+    return request('/api/messages/run-daily', {
+      method: 'POST',
+      headers: JSON_HEADERS,
+    });
+  },
+
   getSettings() {
     return request('/api/settings');
   },
