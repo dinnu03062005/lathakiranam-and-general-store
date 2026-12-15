@@ -10,7 +10,7 @@ describe('Village Credit Ledger API', () => {
   let sessionCookie;
 
   beforeEach(async () => {
-    db = initDatabase(':memory:');
+    db = await initDatabase(':memory:');
     const app = createApp(db);
     await new Promise((resolve) => {
       server = app.listen(0, () => {
@@ -36,7 +36,7 @@ describe('Village Credit Ledger API', () => {
       server = null;
     }
     if (db) {
-      db.close();
+      await db.close();
       db = null;
     }
   });

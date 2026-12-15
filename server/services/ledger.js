@@ -24,17 +24,16 @@ function formatTransaction(tx) {
   if (!tx) return null;
   return {
     ...tx,
+    amount: Number(tx.amount),
+    balance_after: Number(tx.balance_after),
     items: parseItemsJson(tx.items_json),
   };
 }
 
 /**
  * Enriches a customer row with computed limit status & quick WhatsApp/SMS links.
- * @param {object} customer
- * @param {object} settings
- * @param {import('node:sqlite').DatabaseSync} [db]
  */
-function enrichCustomer(customer, settings, db) {
+function enrichCustomer(customer, settings, dailyAlertsToday = 0) {
   if (!customer) return null;
   const limit = Number(customer.credit_limit) || 0;
   const balance = Number(customer.current_balance) || 0;
@@ -61,17 +60,19 @@ function enrichCustomer(customer, settings, db) {
 
   const hasWhatsApp = customer.has_whatsapp !== undefined ? Boolean(customer.has_whatsapp) : true;
   const hasSms = customer.has_sms !== undefined ? Boolean(customer.has_sms) : true;
-  const dailyAlertsToday = db ? getDailyLimitAlertCountToday(db, customer.id) : 0;
   const dailyAlertLimit = Math.max(1, Number(settings?.daily_alert_limit) || 5);
 
   return {
     ...customer,
+    credit_limit: limit,
+    current_balance: balance,
+    message_count: customer.message_count !== undefined ? Number(customer.message_count) : undefined,
     auto_alert_enabled: Boolean(customer.auto_alert_enabled),
     has_whatsapp: hasWhatsApp,
     has_sms: hasSms,
-    daily_alerts_today: dailyAlertsToday,
+    daily_alerts_today: Number(dailyAlertsToday) || 0,
     daily_alert_limit: dailyAlertLimit,
-    alerted_today: dailyAlertsToday > 0,
+    alerted_today: Number(dailyAlertsToday) > 0,
     utilization_pct: utilizationPct,
     limit_status: limitStatus,
     remaining_credit: Math.max(0, Math.round((limit - balance) * 100) / 100),
@@ -82,24 +83,32 @@ function enrichCustomer(customer, settings, db) {
 
 /**
  * Lists all customers along with dashboard summary metrics.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ search?: string, status?: string }} [filters]
  */
-export function listCustomersWithSummary(db, filters = {}) {
-  const settings = getShopSettings(db);
-  const allRows = db
-    .prepare(
-      `SELECT c.*,
-        (SELECT MAX(created_at) FROM transactions t WHERE t.customer_id = c.id) AS last_activity_at,
-        (SELECT COUNT(*) FROM message_logs m WHERE m.customer_id = c.id) AS message_count
-       FROM customers c
-       ORDER BY (c.current_balance >= c.credit_limit AND c.current_balance > 0) DESC,
-                c.current_balance DESC,
-                c.name COLLATE NOCASE ASC`
-    )
-    .all();
+export async function listCustomersWithSummary(db, filters = {}) {
+  const settings = await getShopSettings(db);
+  const allRows = await db.all(
+    `SELECT c.*,
+      (SELECT MAX(created_at) FROM transactions t WHERE t.customer_id = c.id) AS last_activity_at,
+      (SELECT COUNT(*) FROM message_logs m WHERE m.customer_id = c.id) AS message_count
+     FROM customers c
+     ORDER BY CASE WHEN c.current_balance >= c.credit_limit AND c.current_balance > 0 THEN 1 ELSE 0 END DESC,
+              c.current_balance DESC,
+              LOWER(c.name) ASC`
+  );
 
-  const enrichedAll = allRows.map((row) => enrichCustomer(row, settings, db));
+  const alertCounts = await db.all(
+    `SELECT customer_id,
+            COUNT(DISTINCT CASE WHEN alert_batch_id <> '' THEN alert_batch_id ELSE CAST(id AS TEXT) END) AS cnt
+     FROM message_logs
+     WHERE trigger_type IN ('limit_reached', 'limit_exceeded')
+       AND ${db.localDateExpr('created_at')} = ${db.todayDateExpr()}
+     GROUP BY customer_id`
+  );
+  const alertCountMap = new Map(alertCounts.map((r) => [Number(r.customer_id), Number(r.cnt)]));
+
+  const enrichedAll = allRows.map((row) =>
+    enrichCustomer(row, settings, alertCountMap.get(Number(row.id)) || 0)
+  );
 
   const search = (filters.search || '').trim().toLowerCase();
   const statusFilter = filters.status || 'all';
@@ -128,19 +137,15 @@ export function listCustomersWithSummary(db, filters = {}) {
   ).length;
   const nearLimitCount = enrichedAll.filter((c) => c.limit_status === 'near').length;
 
-  const todayStats = db
-    .prepare(
-      `SELECT
-        COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS today_credit,
-        COALESCE(SUM(CASE WHEN type = 'payment' THEN amount ELSE 0 END), 0) AS today_payment
-       FROM transactions
-       WHERE date(created_at, 'localtime') = date('now', 'localtime')`
-    )
-    .get();
+  const todayStats = await db.get(
+    `SELECT
+      COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS today_credit,
+      COALESCE(SUM(CASE WHEN type = 'payment' THEN amount ELSE 0 END), 0) AS today_payment
+     FROM transactions
+     WHERE ${db.localDateExpr('created_at')} = ${db.todayDateExpr()}`
+  );
 
-  const { total_messages: totalMessages } = db
-    .prepare('SELECT COUNT(*) AS total_messages FROM message_logs')
-    .get();
+  const msgRow = await db.get('SELECT COUNT(*) AS total_messages FROM message_logs');
 
   return {
     customers,
@@ -150,46 +155,46 @@ export function listCustomersWithSummary(db, filters = {}) {
       total_limit: Math.round(totalLimit * 100) / 100,
       over_limit_count: overLimitCount,
       near_limit_count: nearLimitCount,
-      today_credit: Math.round((todayStats.today_credit || 0) * 100) / 100,
-      today_payment: Math.round((todayStats.today_payment || 0) * 100) / 100,
-      total_messages: totalMessages || 0,
+      today_credit: Math.round((Number(todayStats?.today_credit) || 0) * 100) / 100,
+      today_payment: Math.round((Number(todayStats?.today_payment) || 0) * 100) / 100,
+      total_messages: Number(msgRow?.total_messages || 0),
     },
   };
 }
 
 /**
  * Fetches a single customer with their transaction and message history.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
  */
-export function getCustomerDetail(db, customerId) {
-  const settings = getShopSettings(db);
-  const row = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
+export async function getCustomerDetail(db, customerId) {
+  const settings = await getShopSettings(db);
+  const row = await db.get('SELECT * FROM customers WHERE id = ?', [customerId]);
   if (!row) return null;
 
-  const transactions = db
-    .prepare(
-      `SELECT *, date(created_at, 'localtime') AS entry_date
+  const transactions = (
+    await db.all(
+      `SELECT *, ${db.localDateExpr('created_at')} AS entry_date
        FROM transactions
        WHERE customer_id = ?
-       ORDER BY created_at DESC, id DESC`
+       ORDER BY created_at DESC, id DESC`,
+      [customerId]
     )
-    .all(customerId)
-    .map(formatTransaction);
+  ).map(formatTransaction);
 
-  const messages = db
-    .prepare(
-      'SELECT * FROM message_logs WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT 50'
+  const messages = (
+    await db.all(
+      'SELECT * FROM message_logs WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT 50',
+      [customerId]
     )
-    .all(customerId)
-    .map((m) => ({
-      ...m,
-      whatsapp_link: buildWhatsAppLink(m.phone, m.message_text),
-      sms_link: buildSmsLink(m.phone, m.message_text),
-    }));
+  ).map((m) => ({
+    ...m,
+    whatsapp_link: buildWhatsAppLink(m.phone, m.message_text),
+    sms_link: buildSmsLink(m.phone, m.message_text),
+  }));
+
+  const dailyAlertsToday = await getDailyLimitAlertCountToday(db, customerId);
 
   return {
-    customer: enrichCustomer(row, settings, db),
+    customer: enrichCustomer(row, settings, dailyAlertsToday),
     transactions,
     messages,
   };
@@ -197,40 +202,33 @@ export function getCustomerDetail(db, customerId) {
 
 /**
  * Creates a new customer profile.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {object} data
  */
-export function createCustomer(db, data) {
-  const settings = getShopSettings(db);
-  const stmt = db.prepare(`
-    INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, has_whatsapp, has_sms, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-  const info = stmt.run(
-    data.name,
-    data.phone,
-    data.area || '',
-    data.credit_limit,
-    data.auto_alert_enabled ?? 1,
-    data.has_whatsapp ?? 1,
-    data.has_sms ?? 1,
-    data.notes || ''
+export async function createCustomer(db, data) {
+  const settings = await getShopSettings(db);
+  const info = await db.run(
+    `INSERT INTO customers (name, phone, area, credit_limit, auto_alert_enabled, has_whatsapp, has_sms, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [
+      data.name,
+      data.phone,
+      data.area || '',
+      data.credit_limit,
+      data.auto_alert_enabled ?? 1,
+      data.has_whatsapp ?? 1,
+      data.has_sms ?? 1,
+      data.notes || '',
+    ]
   );
 
-  const created = db
-    .prepare('SELECT * FROM customers WHERE id = ?')
-    .get(info.lastInsertRowid);
-  return enrichCustomer(created, settings, db);
+  const created = await db.get('SELECT * FROM customers WHERE id = ?', [info.id]);
+  return enrichCustomer(created, settings, 0);
 }
 
 /**
  * Updates an existing customer's profile/limit.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
- * @param {object} updates
  */
-export function updateCustomer(db, customerId, updates) {
-  const existing = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
+export async function updateCustomer(db, customerId, updates) {
+  const existing = await db.get('SELECT * FROM customers WHERE id = ?', [customerId]);
   if (!existing) return null;
 
   const next = {
@@ -244,48 +242,44 @@ export function updateCustomer(db, customerId, updates) {
     notes: updates.notes ?? existing.notes,
   };
 
-  db.prepare(`
-    UPDATE customers
-    SET name = ?, phone = ?, area = ?, credit_limit = ?, auto_alert_enabled = ?,
-        has_whatsapp = ?, has_sms = ?, notes = ?, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(
-    next.name,
-    next.phone,
-    next.area,
-    next.credit_limit,
-    next.auto_alert_enabled,
-    next.has_whatsapp,
-    next.has_sms,
-    next.notes,
-    customerId
+  await db.run(
+    `UPDATE customers
+     SET name = ?, phone = ?, area = ?, credit_limit = ?, auto_alert_enabled = ?,
+         has_whatsapp = ?, has_sms = ?, notes = ?, updated_at = ${db.nowExpr()}
+     WHERE id = ?`,
+    [
+      next.name,
+      next.phone,
+      next.area,
+      next.credit_limit,
+      next.auto_alert_enabled,
+      next.has_whatsapp,
+      next.has_sms,
+      next.notes,
+      customerId,
+    ]
   );
 
-  const settings = getShopSettings(db);
-  const updated = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
-  return enrichCustomer(updated, settings, db);
+  const settings = await getShopSettings(db);
+  const updated = await db.get('SELECT * FROM customers WHERE id = ?', [customerId]);
+  const dailyAlertsToday = await getDailyLimitAlertCountToday(db, customerId);
+  return enrichCustomer(updated, settings, dailyAlertsToday);
 }
 
 /**
  * Deletes a customer and their transactions/logs (via ON DELETE CASCADE).
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
  */
-export function deleteCustomer(db, customerId) {
-  const info = db.prepare('DELETE FROM customers WHERE id = ?').run(customerId);
+export async function deleteCustomer(db, customerId) {
+  const info = await db.run('DELETE FROM customers WHERE id = ?', [customerId]);
   return info.changes > 0;
 }
 
 /**
  * Records a credit or payment transaction, updates balance atomically,
  * and automatically sends a credit-limit alert if the threshold is reached/exceeded.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
- * @param {{ type: 'credit'|'payment', amount: number, description?: string }} txInput
- * @param {typeof fetch} [fetchImpl]
  */
 export async function recordTransaction(db, customerId, txInput, fetchImpl) {
-  const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
+  const customer = await db.get('SELECT * FROM customers WHERE id = ?', [customerId]);
   if (!customer) {
     return { error: 'NOT_FOUND', message: 'Customer not found.' };
   }
@@ -306,64 +300,55 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
     newBalance = Math.round((prevBalance - amount) * 100) / 100;
   }
 
-  let txId;
   const itemsJson = JSON.stringify(Array.isArray(txInput.items) ? txInput.items : []);
-  const { local_today: localToday } = db
-    .prepare("SELECT date('now', 'localtime') AS local_today")
-    .get();
+  const todayRow = await db.get(`SELECT ${db.todayDateExpr()} AS local_today`);
+  const localToday = todayRow?.local_today;
   const useCustomDate = txInput.entry_date && txInput.entry_date !== localToday;
 
-  db.exec('BEGIN');
-  try {
+  const txId = await db.transaction(async (tx) => {
     const txInfo = useCustomDate
-      ? db
-          .prepare(
-            `INSERT INTO transactions (customer_id, type, amount, description, items_json, balance_after, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, datetime(?, 'utc'))`
-          )
-          .run(
+      ? await tx.run(
+          `INSERT INTO transactions (customer_id, type, amount, description, items_json, balance_after, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ${db.customLocalTimestampExpr()}) RETURNING id`,
+          [
             customerId,
             txInput.type,
             amount,
             txInput.description || '',
             itemsJson,
             newBalance,
-            `${txInput.entry_date} 12:00:00`
-          )
-      : db
-          .prepare(
-            `INSERT INTO transactions (customer_id, type, amount, description, items_json, balance_after)
-             VALUES (?, ?, ?, ?, ?, ?)`
-          )
-          .run(customerId, txInput.type, amount, txInput.description || '', itemsJson, newBalance);
-    txId = txInfo.lastInsertRowid;
+            `${txInput.entry_date} 12:00:00`,
+          ]
+        )
+      : await tx.run(
+          `INSERT INTO transactions (customer_id, type, amount, description, items_json, balance_after)
+           VALUES (?, ?, ?, ?, ?, ?) RETURNING id`,
+          [customerId, txInput.type, amount, txInput.description || '', itemsJson, newBalance]
+        );
 
-    db.prepare(
-      `UPDATE customers SET current_balance = ?, updated_at = datetime('now') WHERE id = ?`
-    ).run(newBalance, customerId);
+    await tx.run(
+      `UPDATE customers SET current_balance = ?, updated_at = ${db.nowExpr()} WHERE id = ?`,
+      [newBalance, customerId]
+    );
 
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+    return txInfo.id;
+  });
 
-  const updatedCustomer = db.prepare('SELECT * FROM customers WHERE id = ?').get(customerId);
+  const updatedCustomer = await db.get('SELECT * FROM customers WHERE id = ?', [customerId]);
   const transaction = formatTransaction(
-    db
-      .prepare(
-        `SELECT *, date(created_at, 'localtime') AS entry_date FROM transactions WHERE id = ?`
-      )
-      .get(txId)
+    await db.get(
+      `SELECT *, ${db.localDateExpr('created_at')} AS entry_date FROM transactions WHERE id = ?`,
+      [txId]
+    )
   );
-  const settings = getShopSettings(db);
+  const settings = await getShopSettings(db);
 
   let autoMessage = null;
   const limit = Number(updatedCustomer.credit_limit);
 
   if (txInput.type === 'credit' && Boolean(updatedCustomer.auto_alert_enabled)) {
     const reachedOrExceeded = newBalance >= limit && newBalance > 0;
-    if (reachedOrExceeded && canSendDailyLimitAlertToday(db, customerId)) {
+    if (reachedOrExceeded && (await canSendDailyLimitAlertToday(db, customerId))) {
       const triggerType = newBalance > limit ? 'limit_exceeded' : 'limit_reached';
       autoMessage = await sendAndLogMessage(db, {
         customer: updatedCustomer,
@@ -373,8 +358,9 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
     }
   }
 
+  const dailyAlertsToday = await getDailyLimitAlertCountToday(db, customerId);
   return {
-    customer: enrichCustomer(updatedCustomer, settings, db),
+    customer: enrichCustomer(updatedCustomer, settings, dailyAlertsToday),
     transaction,
     autoMessage,
   };
@@ -382,57 +368,64 @@ export async function recordTransaction(db, customerId, txInput, fetchImpl) {
 
 /**
  * Returns day-by-day credit & payment records across all customers, plus per-day summaries.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {{ date?: string, search?: string }} [options]
  */
-export function getDailyRecords(db, options = {}) {
-  const { local_today: localToday } = db
-    .prepare("SELECT date('now', 'localtime') AS local_today")
-    .get();
+export async function getDailyRecords(db, options = {}) {
+  const todayRow = await db.get(`SELECT ${db.todayDateExpr()} AS local_today`);
+  const localToday = todayRow?.local_today;
 
   const rawDate = (options.date || '').trim();
   const selectedDate = rawDate || localToday;
   const search = (options.search || '').trim().toLowerCase();
 
-  const dailySummaries = db
-    .prepare(
+  const localDateCol = db.localDateExpr('created_at');
+  const dailySummaries = (
+    await db.all(
       `SELECT
-        date(created_at, 'localtime') AS entry_date,
+        ${localDateCol} AS entry_date,
         COALESCE(SUM(CASE WHEN type = 'credit' THEN amount ELSE 0 END), 0) AS credit_total,
         COALESCE(SUM(CASE WHEN type = 'payment' THEN amount ELSE 0 END), 0) AS payment_total,
         COUNT(*) AS entry_count,
         COUNT(DISTINCT customer_id) AS customer_count
        FROM transactions
-       GROUP BY date(created_at, 'localtime')
+       GROUP BY ${localDateCol}
        ORDER BY entry_date DESC
        LIMIT 90`
     )
-    .all();
+  ).map((d) => ({
+    ...d,
+    credit_total: Number(d.credit_total),
+    payment_total: Number(d.payment_total),
+    entry_count: Number(d.entry_count),
+    customer_count: Number(d.customer_count),
+  }));
 
-  const whereClause =
-    selectedDate === 'all' ? '' : `WHERE date(t.created_at, 'localtime') = ?`;
+  const txLocalDateCol = db.localDateExpr('t.created_at');
+  const whereClause = selectedDate === 'all' ? '' : `WHERE ${txLocalDateCol} = ?`;
   const params = selectedDate === 'all' ? [] : [selectedDate];
 
-  const rows = db
-    .prepare(
-      `SELECT
-        t.*,
-        date(t.created_at, 'localtime') AS entry_date,
-        c.name AS customer_name,
-        c.phone AS customer_phone,
-        c.area AS customer_area,
-        c.credit_limit AS customer_limit,
-        c.current_balance AS customer_balance
-       FROM transactions t
-       JOIN customers c ON c.id = t.customer_id
-       ${whereClause}
-       ORDER BY t.created_at DESC, t.id DESC`
-    )
-    .all(...params);
+  const rows = await db.all(
+    `SELECT
+      t.*,
+      ${txLocalDateCol} AS entry_date,
+      c.name AS customer_name,
+      c.phone AS customer_phone,
+      c.area AS customer_area,
+      c.credit_limit AS customer_limit,
+      c.current_balance AS customer_balance
+     FROM transactions t
+     JOIN customers c ON c.id = t.customer_id
+     ${whereClause}
+     ORDER BY t.created_at DESC, t.id DESC`,
+    params
+  );
 
   const entries = rows
     .map((row) => ({
       ...row,
+      amount: Number(row.amount),
+      balance_after: Number(row.balance_after),
+      customer_limit: Number(row.customer_limit),
+      customer_balance: Number(row.customer_balance),
       items: parseItemsJson(row.items_json),
     }))
     .filter((entry) => {

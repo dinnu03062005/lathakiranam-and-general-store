@@ -31,12 +31,13 @@ Open `http://localhost:4000` in your browser and set your Shopkeeper PIN on firs
 npm test
 ```
 
-## Deploy Online on Render.com (Permanent Public Link)
+## Deploy Online 100% Free (Render Free + Neon Free Database)
 
-1. Push this project folder to a GitHub repository.
-2. Sign in to [Render.com](https://render.com), click **New + -> Blueprint**, and select your GitHub repository.
-3. Render reads `render.yaml` automatically, mounts a persistent disk at `/var/data` (`DB_PATH=/var/data/ledger.db`) so your data is never lost, and gives you a live public `https://your-app.onrender.com` URL.
-4. Open your live URL right after deployment to set your Shopkeeper PIN (or pre-set `SHOP_PIN` in Render's Environment settings before first boot).
+1. Create a free database at [Neon.tech](https://neon.tech) (sign in with GitHub, no credit card needed) and copy the `DATABASE_URL` connection string.
+2. Push this folder to a GitHub repository.
+3. Sign in to [Render.com](https://render.com), click **New + -> Blueprint**, and select your GitHub repository.
+4. Render reads [render.yaml](render.yaml) (`plan: free` — ₹0, no card needed), asks for your `DATABASE_URL` from Neon, and gives you a live public `https://...onrender.com` link with permanent data storage.
+5. Open your live URL right after deployment to set your Shopkeeper PIN (or pre-set `SHOP_PIN` in Render's Environment settings).
 
 ## Make Your Website Appear on Google Search
 

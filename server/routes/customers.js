@@ -9,86 +9,102 @@ import {
 } from '../services/ledger.js';
 import { validateCustomerInput, validateTransactionInput } from '../utils/validation.js';
 
+function isUniqueViolation(err) {
+  return err?.code === '23505' || String(err?.message || '').includes('UNIQUE');
+}
+
 export function createCustomersRouter(db, options = {}) {
   const router = Router();
 
-  router.get('/', (req, res) => {
-    const { search = '', status = 'all' } = req.query;
-    const data = listCustomersWithSummary(db, {
-      search: String(search),
-      status: String(status),
-    });
-    res.json(data);
-  });
-
-  router.get('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'Invalid customer ID.' });
-    }
-    const detail = getCustomerDetail(db, id);
-    if (!detail) {
-      return res.status(404).json({ error: 'Customer not found.' });
-    }
-    res.json(detail);
-  });
-
-  router.post('/', (req, res) => {
-    const validation = validateCustomerInput(req.body || {});
-    if (!validation.valid) {
-      return res.status(400).json({ error: validation.errors.join(' ') });
-    }
-
+  router.get('/', async (req, res, next) => {
     try {
-      const customer = createCustomer(db, validation.data);
+      const { search = '', status = 'all' } = req.query;
+      const data = await listCustomersWithSummary(db, {
+        search: String(search),
+        status: String(status),
+      });
+      res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/:id', async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+      const detail = await getCustomerDetail(db, id);
+      if (!detail) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+      res.json(detail);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/', async (req, res, next) => {
+    try {
+      const validation = validateCustomerInput(req.body || {});
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.errors.join(' ') });
+      }
+
+      const customer = await createCustomer(db, validation.data);
       res.status(201).json({ customer });
     } catch (err) {
-      if (String(err?.message || '').includes('UNIQUE')) {
+      if (isUniqueViolation(err)) {
         return res
           .status(409)
           .json({ error: 'A customer with this phone number already exists.' });
       }
-      throw err;
+      next(err);
     }
   });
 
-  router.put('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'Invalid customer ID.' });
-    }
-
-    const validation = validateCustomerInput(req.body || {}, { partial: true });
-    if (!validation.valid) {
-      return res.status(400).json({ error: validation.errors.join(' ') });
-    }
-
+  router.put('/:id', async (req, res, next) => {
     try {
-      const customer = updateCustomer(db, id, validation.data);
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+
+      const validation = validateCustomerInput(req.body || {}, { partial: true });
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.errors.join(' ') });
+      }
+
+      const customer = await updateCustomer(db, id, validation.data);
       if (!customer) {
         return res.status(404).json({ error: 'Customer not found.' });
       }
       res.json({ customer });
     } catch (err) {
-      if (String(err?.message || '').includes('UNIQUE')) {
+      if (isUniqueViolation(err)) {
         return res
           .status(409)
           .json({ error: 'Another customer already uses this phone number.' });
       }
-      throw err;
+      next(err);
     }
   });
 
-  router.delete('/:id', (req, res) => {
-    const id = Number(req.params.id);
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({ error: 'Invalid customer ID.' });
+  router.delete('/:id', async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({ error: 'Invalid customer ID.' });
+      }
+      const deleted = await deleteCustomer(db, id);
+      if (!deleted) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+      res.json({ deleted: true });
+    } catch (err) {
+      next(err);
     }
-    const deleted = deleteCustomer(db, id);
-    if (!deleted) {
-      return res.status(404).json({ error: 'Customer not found.' });
-    }
-    res.json({ deleted: true });
   });
 
   router.post('/:id/transactions', async (req, res, next) => {

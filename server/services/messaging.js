@@ -7,10 +7,9 @@ import {
 
 /**
  * Returns the active shop & messaging settings row.
- * @param {import('node:sqlite').DatabaseSync} db
  */
-export function getShopSettings(db) {
-  return db.prepare('SELECT * FROM shop_settings WHERE id = 1').get();
+export async function getShopSettings(db) {
+  return db.get('SELECT * FROM shop_settings WHERE id = 1');
 }
 
 /**
@@ -264,15 +263,13 @@ async function dispatchSms(smsProvider, toPhone, messageText, fetchImpl = fetch)
   };
 }
 
-function insertMessageLog(db, { customer, triggerType, result, messageText, batchId }) {
-  const info = db
-    .prepare(
-      `INSERT INTO message_logs (
-        customer_id, customer_name, phone, trigger_type, channel,
-        status, message_text, provider_message_id, error_message, alert_batch_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
+async function insertMessageLog(db, { customer, triggerType, result, messageText, batchId }) {
+  const inserted = await db.run(
+    `INSERT INTO message_logs (
+      customer_id, customer_name, phone, trigger_type, channel,
+      status, message_text, provider_message_id, error_message, alert_batch_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [
       customer.id,
       customer.name,
       customer.phone,
@@ -282,12 +279,11 @@ function insertMessageLog(db, { customer, triggerType, result, messageText, batc
       messageText,
       result.providerMessageId,
       result.errorMessage,
-      batchId || ''
-    );
+      batchId || '',
+    ]
+  );
 
-  const row = db
-    .prepare('SELECT * FROM message_logs WHERE id = ?')
-    .get(info.lastInsertRowid);
+  const row = await db.get('SELECT * FROM message_logs WHERE id = ?', [inserted.id]);
 
   return {
     ...row,
@@ -298,41 +294,34 @@ function insertMessageLog(db, { customer, triggerType, result, messageText, batc
 
 /**
  * Counts how many automatic limit-alert batches were sent today for a customer.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
  */
-export function getDailyLimitAlertCountToday(db, customerId) {
-  const row = db
-    .prepare(
-      `SELECT COUNT(DISTINCT CASE WHEN alert_batch_id <> '' THEN alert_batch_id ELSE CAST(id AS TEXT) END) AS cnt
-       FROM message_logs
-       WHERE customer_id = ?
-         AND trigger_type IN ('limit_reached', 'limit_exceeded')
-         AND date(created_at, 'localtime') = date('now', 'localtime')`
-    )
-    .get(customerId);
+export async function getDailyLimitAlertCountToday(db, customerId) {
+  const row = await db.get(
+    `SELECT COUNT(DISTINCT CASE WHEN alert_batch_id <> '' THEN alert_batch_id ELSE CAST(id AS TEXT) END) AS cnt
+     FROM message_logs
+     WHERE customer_id = ?
+       AND trigger_type IN ('limit_reached', 'limit_exceeded')
+       AND ${db.localDateExpr('created_at')} = ${db.todayDateExpr()}`,
+    [customerId]
+  );
   return Number(row?.cnt || 0);
 }
 
 /**
  * Returns true if the customer can still receive an automatic limit alert today
  * under the shop's daily_alert_limit (default: 5 times per day).
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
  */
-export function canSendDailyLimitAlertToday(db, customerId) {
-  const settings = getShopSettings(db);
+export async function canSendDailyLimitAlertToday(db, customerId) {
+  const settings = await getShopSettings(db);
   const maxPerDay = Math.max(1, Number(settings?.daily_alert_limit) || 5);
-  return getDailyLimitAlertCountToday(db, customerId) < maxPerDay;
+  return (await getDailyLimitAlertCountToday(db, customerId)) < maxPerDay;
 }
 
 /**
  * Checks whether at least one automatic limit alert was already logged today.
- * @param {import('node:sqlite').DatabaseSync} db
- * @param {number} customerId
  */
-export function hasDailyLimitAlertSentToday(db, customerId) {
-  return getDailyLimitAlertCountToday(db, customerId) > 0;
+export async function hasDailyLimitAlertSentToday(db, customerId) {
+  return (await getDailyLimitAlertCountToday(db, customerId)) > 0;
 }
 
 /**
@@ -347,7 +336,7 @@ export async function sendAndLogMessage(
   db,
   { customer, triggerType, customMessage, fetchImpl }
 ) {
-  const settings = getShopSettings(db);
+  const settings = await getShopSettings(db);
   const messageText =
     customMessage && customMessage.trim()
       ? customMessage.trim()
@@ -383,7 +372,7 @@ export async function sendAndLogMessage(
     }
     if (waResult.status === 'failed') waFailed = true;
     logs.push(
-      insertMessageLog(db, { customer, triggerType, result: waResult, messageText, batchId })
+      await insertMessageLog(db, { customer, triggerType, result: waResult, messageText, batchId })
     );
   }
 
@@ -401,7 +390,7 @@ export async function sendAndLogMessage(
       };
     }
     logs.push(
-      insertMessageLog(db, { customer, triggerType, result: smsResult, messageText, batchId })
+      await insertMessageLog(db, { customer, triggerType, result: smsResult, messageText, batchId })
     );
   }
 
@@ -422,19 +411,17 @@ export async function sendAndLogMessage(
  * @param {typeof fetch} [fetchImpl]
  */
 export async function runDailyLimitAlerts(db, fetchImpl) {
-  const candidates = db
-    .prepare(
-      `SELECT *
-       FROM customers
-       WHERE auto_alert_enabled = 1
-         AND current_balance >= credit_limit
-         AND current_balance > 0`
-    )
-    .all();
+  const candidates = await db.all(
+    `SELECT *
+     FROM customers
+     WHERE auto_alert_enabled = 1
+       AND current_balance >= credit_limit
+       AND current_balance > 0`
+  );
 
   const results = [];
   for (const customer of candidates) {
-    if (!canSendDailyLimitAlertToday(db, customer.id)) {
+    if (!(await canSendDailyLimitAlertToday(db, customer.id))) {
       continue;
     }
     const triggerType =

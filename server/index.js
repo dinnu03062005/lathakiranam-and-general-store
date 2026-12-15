@@ -9,17 +9,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
 const port = Number(process.env.PORT) || 4000;
-const db = initDatabase();
+const db = await initDatabase();
 
 if (process.env.SEED_DEMO !== 'false') {
-  seedDemoDataIfEmpty(db);
+  await seedDemoDataIfEmpty(db);
 }
 
 const app = createApp(db);
 
 async function checkDailyAlerts() {
   try {
-    const settings = getShopSettings(db);
+    const settings = await getShopSettings(db);
     if (settings?.daily_auto_reminder) {
       const result = await runDailyLimitAlerts(db);
       if (result.sent_count > 0) {
@@ -32,8 +32,9 @@ async function checkDailyAlerts() {
 }
 
 app.listen(port, () => {
-  console.log(`Village Credit Ledger server running at http://localhost:${port}`);
+  console.log(
+    `Village Credit Ledger server running at http://localhost:${port} (db: ${db.dialect})`
+  );
   setTimeout(checkDailyAlerts, 5000).unref();
-  // Check periodically (every 3 hours, up to daily_alert_limit = 5 times/day)
   setInterval(checkDailyAlerts, 3 * 60 * 60 * 1000).unref();
 });

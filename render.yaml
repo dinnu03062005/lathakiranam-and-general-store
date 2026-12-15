@@ -1,20 +1,20 @@
 services:
   - type: web
-    name: village-credit-ledger
+    name: latha-kiranam-ledger
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm install && npm --prefix client install && npm run build
     startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
-      - key: DB_PATH
-        value: /var/data/ledger.db
       - key: MESSAGING_PROVIDER
         value: simulated
+      - key: SMS_PROVIDER
+        value: simulated
+      - key: SHOP_TIMEZONE
+        value: Asia/Kolkata
       - key: SESSION_SECRET
         generateValue: true
-    disk:
-      name: ledger-data
-      mountPath: /var/data
-      sizeGB: 1
+      - key: DATABASE_URL
+        sync: false

@@ -102,37 +102,40 @@ export function parseCookies(req) {
   return cookies;
 }
 
-export function getSessionSecret(db) {
+export async function getSessionSecret(db) {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
     return process.env.SESSION_SECRET;
   }
-  const row = db.prepare('SELECT session_secret FROM shop_settings WHERE id = 1').get();
+  const row = await db.get('SELECT session_secret FROM shop_settings WHERE id = 1');
   return row?.session_secret || '';
 }
 
-export function isRequestAuthenticated(req, db) {
+export async function isRequestAuthenticated(req, db) {
   const cookies = parseCookies(req);
   const bearer = req.headers?.authorization?.startsWith('Bearer ')
     ? req.headers.authorization.slice(7).trim()
     : '';
   const token = cookies[SESSION_COOKIE_NAME] || bearer;
   if (!token) return false;
-  const secret = getSessionSecret(db);
+  const secret = await getSessionSecret(db);
   return verifySessionToken(token, secret);
 }
 
 /**
  * Express middleware blocking unauthenticated access to shop ledger APIs.
- * @param {import('node:sqlite').DatabaseSync} db
  */
 export function requireAuth(db) {
-  return (req, res, next) => {
-    if (isRequestAuthenticated(req, db)) {
-      return next();
+  return async (req, res, next) => {
+    try {
+      if (await isRequestAuthenticated(req, db)) {
+        return next();
+      }
+      return res.status(401).json({
+        error: 'Shopkeeper PIN required. Please sign in to access your ledger.',
+        code: 'AUTH_REQUIRED',
+      });
+    } catch (err) {
+      next(err);
     }
-    return res.status(401).json({
-      error: 'Shopkeeper PIN required. Please sign in to access your ledger.',
-      code: 'AUTH_REQUIRED',
-    });
   };
 }
